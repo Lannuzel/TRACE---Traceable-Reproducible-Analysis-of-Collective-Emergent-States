@@ -7,12 +7,10 @@ All functions work on directory paths structured like:
 """
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-import numpy as np
 import pandas as pd
 
 

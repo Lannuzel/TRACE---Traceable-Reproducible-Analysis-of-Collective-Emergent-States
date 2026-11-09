@@ -11,7 +11,6 @@ import logging
 from pathlib import Path
 from typing import Dict, List, Optional
 
-import numpy as np
 import pandas as pd
 
 from .constants import ROLES, PC_ROLE_MAP
@@ -202,7 +201,6 @@ def find_gaze_groups(root: Path) -> List[Path]:
     Discover gaze group directories (contain *_EyeTrackingData.csv
     in at least one sub-folder).
     """
-    import glob as _glob
 
     groups = []
     for cur, dirs, _ in root.walk() if hasattr(root, 'walk') else _walk_compat(root):
@@ -215,7 +213,6 @@ def find_gaze_groups(root: Path) -> List[Path]:
 
 
 def _is_gaze_group(path: Path) -> bool:
-    import glob as _glob
 
     if not path.is_dir():
         return False
