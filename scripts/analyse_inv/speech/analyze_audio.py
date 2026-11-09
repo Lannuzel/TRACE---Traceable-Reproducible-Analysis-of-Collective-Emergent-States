@@ -32,14 +32,12 @@ Exemple :
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
-import scipy.signal as sps
 import librosa
 import matplotlib.pyplot as plt
 
@@ -48,12 +46,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from common.constants import ROLES
 from common.metadata import extract_condition, extract_scenario, extract_timepoint
 from common.io_utils import find_pc_role_wavs, find_wav, find_groups, is_vr_group, is_pc_group
+from common.audio_sync import detect_beep as detect_beep_robust, describe_beeps
 from common.temporal import (
     segment_duration,
     segment_overlap_len,
     pairwise_overlap,
     silence_intervals,
-    compute_floor_exchanges,
 )
 HOP_LENGTH   = 256                  # ~16 ms @16 kHz
 FRAME_LENGTH = 1024                 # ~64 ms
@@ -79,18 +77,15 @@ def detect_beep(path: Path,
                 debug: bool = True,
                 **kwargs) -> Tuple[float, int]:
     """
-    Detection du bip par pic d'amplitude global (np.argmax).
-    Le bip est concu pour etre le son le plus fort de la session.
+    Detection du bip de synchronisation (tonalite 1 kHz soutenue ~0,5 s, voir common.audio_sync), avec repli sur
+    l'echantillon d'amplitude maximale. L'ancienne detection par amplitude seule se trompait des qu'un choc micro
+    ou un cri depassait le bip, ce qui arrive depuis que l'enregistrement demarre au chargement de la scene.
     Retourne (instant_bip_en_secondes, sample_rate).
     """
-    y, sr = librosa.load(path, sr=None, mono=True)
-    y = y.astype(np.float32)
-    abs_y = np.abs(y)
-    idx = int(np.argmax(abs_y))
-    t_bip = idx / sr
-    if debug:
-        import logging; logging.debug(f"bip > {t_bip:.3f}s  (amp {abs_y[idx]:.2f})  {path.name}")
-    return t_bip, sr
+    det = detect_beep_robust(path)
+    if debug and not det.reliable:
+        print(f"[WARN] bip peu fiable ({det.method}, conf {det.confidence:.1f}) : {path.name}")
+    return det.time_s, det.sr
 
 def align_audio(path: Path, offset: float, ref: float, sr_out: int) -> np.ndarray:
     """Decale la piste pour superposer le bip sur ref."""
@@ -484,13 +479,18 @@ def process_group(gdir: Path, thr_db: float, merge_gap: float,
 
     if is_vr:
         beep, sr = {}, None
+        beep_details = {}
         for r, f in files.items():
-            t, sr_i = detect_beep(f, debug=True)
-            beep[r] = t
-            sr = sr or sr_i
+            det = detect_beep_robust(f)
+            beep_details[r] = det
+            beep[r] = det.time_s
+            sr = sr or det.sr
 
         if not beep:
             raise RuntimeError(f"Aucun bip detecte (beep vide) dans {gdir}")
+        print(f"[INFO] {gdir.name}: bips {describe_beeps(beep_details)}")
+        if any(not d.reliable for d in beep_details.values()):
+            print(f"[WARN] {gdir.name}: au moins un bip detecte par repli amplitude ; verifier l'alignement audio")
         ref = min(beep.values())
 
         for r, f in files.items():
