@@ -64,17 +64,40 @@ def _default_inv_structure_out_dir(inv_out_dir: Path) -> Path:
     return inv_out_dir / "results_inv_structure"
 
 
+FAILED_STEPS: list = []
+
+
 def run_script(script_path: Path, args: list, label: str):
-    """Run a Python script as a subprocess, printing its output."""
+    """Run a Python script as a subprocess, printing its output. A non-zero exit code is recorded in
+    FAILED_STEPS so that downstream stages (HLF, structure) are skipped and run_inv exits non-zero: an
+    upstream failure used to be a mere warning and HLF silently reused stale CSV files."""
+    if not script_path.exists():
+        print(f"[ERROR] {label}: script introuvable {script_path}")
+        FAILED_STEPS.append(label)
+        return 127
     cmd = [sys.executable, str(script_path)] + args
     print(f"\n{'='*60}")
     print(f"  [{label}] {script_path.name}")
     print(f"  CMD: {' '.join(cmd)}")
     print(f"{'='*60}\n")
-    result = subprocess.run(cmd)
+    result = subprocess.run(cmd, cwd=str(SCRIPT_DIR))
     if result.returncode != 0:
-        print(f"[WARN] {label} exited with code {result.returncode}")
+        print(f"[ERROR] {label} exited with code {result.returncode}")
+        FAILED_STEPS.append(label)
     return result.returncode
+
+
+def prepare_gaze(data_dir: str, corrected_dir: Path, diag_dir: Path, force: bool) -> None:
+    """Chaîne de préparation du regard (diagnostic → reconstruction → affinage du lacet), prérequis
+    d'analyze_gaze.py ; lancée quand le dossier des CSV corrigés est vide (ou avec --prepare-gaze)."""
+    has_corrected = corrected_dir.exists() and any(corrected_dir.glob("*_EyeTrackingData_corrected.csv"))
+    if has_corrected and not force:
+        print(f"[INFO] CSV corrigés présents dans {corrected_dir} (utiliser --prepare-gaze pour les régénérer)")
+        return
+    gaze_dir = SCRIPT_DIR / "analyse_inv" / "gaze"
+    run_script(gaze_dir / "diagnose_eyetracking.py", ["--data-dir", data_dir, "--out-dir", str(diag_dir)], "GAZE DIAGNOSTIC")
+    if run_script(gaze_dir / "reconstruct_eyetracking.py", ["--data-dir", data_dir, "--out-dir", str(corrected_dir)], "GAZE RECONSTRUCT") == 0:
+        run_script(gaze_dir / "refine_yaw_eyetracking.py", ["--corrected-dir", str(corrected_dir), "--data-dir", data_dir, "--out-dir", str(corrected_dir)], "GAZE REFINE YAW")
 
 
 def main():
@@ -121,8 +144,20 @@ def main():
         help="Path to high_level_features_audit.csv for --inv-structure-only (default: <out-dir>/high_level_features_audit.csv)",
     )
 
+    ap.add_argument(
+        "--corrected-dir",
+        type=str,
+        default=None,
+        help="Dossier des CSV eye-tracking corrigés (défaut : <out-dir>/../eyetracking_corrected)",
+    )
+    ap.add_argument(
+        "--prepare-gaze",
+        action="store_true",
+        help="Forcer diagnostic + reconstruction + affinage du lacet avant l'analyse du regard",
+    )
+
     # Optional forwarded args
-    ap.add_argument("--plot", action="store_true", help="Generate plots (forwarded to speech/face)")
+    ap.add_argument("--plot", action="store_true", help="Generate plots (forwarded to speech)")
 
     args = ap.parse_args()
 
@@ -161,15 +196,18 @@ def main():
         print(f"[INFO] out_dir resolved to: {out_dir}")
 
         # ── Speech ──
-        if "speech" in invs and speech_script.exists():
+        if "speech" in invs:
             speech_out = str((out_dir / "audio_features.csv").resolve())
             extra = ["--plot"] if args.plot else []
             run_script(speech_script, [data_dir, "--out", speech_out] + extra, "SPEECH")
 
         # ── Gaze (analyse directionnelle — sans maillage BIM) ──
-        if "gaze" in invs and gaze_script.exists():
+        if "gaze" in invs:
             gaze_out_dir = str((out_dir / "gaze_directional").resolve())
-            corrected_dir = str((out_dir / ".." / ".." / "eyetracking_corrected").resolve())
+            # results/INV → results/eyetracking_corrected (l'ancien chemin remontait deux niveaux : aucune session trouvée)
+            corrected_path = Path(args.corrected_dir).expanduser().resolve() if args.corrected_dir else (out_dir.parent / "eyetracking_corrected").resolve()
+            prepare_gaze(data_dir, corrected_path, (out_dir.parent / "eyetracking_diagnostic").resolve(), args.prepare_gaze)
+            corrected_dir = str(corrected_path)
             run_script(gaze_script, [
                 "--corrected-dir", corrected_dir,
                 "--data-dir", data_dir,
@@ -179,7 +217,7 @@ def main():
             gaze_pair_out = str(Path(gaze_out_dir) / "ALL_metrics_pairs.csv")
 
         # ── Face ──
-        if "face" in invs and face_script.exists():
+        if "face" in invs:
             face_out = str((out_dir / "face_emotion_metrics_all.csv").resolve())
             run_script(face_script, [data_dir, "--out", face_out], "FACE")
 
@@ -197,13 +235,15 @@ def main():
         print(f"[INFO] out_dir resolved to: {out_dir}")
 
     # ── HLF (High-Level Features) ──
-    if not args.inv_structure_only and hlf_script.exists():
+    if FAILED_STEPS:
+        print(f"[ERROR] Étape(s) en échec : {FAILED_STEPS} ; HLF et analyse de structure non lancés.")
+    elif not args.inv_structure_only:
         hlf_args = ["--out", str((out_dir / "high_level_features.csv").resolve())]
         _audio_feat_path = out_dir / "audio_features.csv"
-        if _audio_feat_path.exists():
+        if speech_out and Path(speech_out).exists():
+            hlf_args += ["--speech", speech_out]          # chemin explicite (--speech-csv) prioritaire
+        elif _audio_feat_path.exists():
             hlf_args += ["--speech", str(_audio_feat_path.resolve())]
-        elif speech_out and Path(speech_out).exists():
-            hlf_args += ["--speech", speech_out]
         if gaze_group_out and Path(gaze_group_out).exists():
             hlf_args += ["--gaze-group", gaze_group_out]
         if gaze_pair_out and Path(gaze_pair_out).exists():
@@ -218,7 +258,7 @@ def main():
             print("[INFO] Skipping HLF: no INV output CSV files found.")
 
     # ── INV structure analysis ──
-    if inv_structure_script.exists():
+    if not FAILED_STEPS:
         structure_data = None
         if args.inv_structure_only:
             structure_data = Path(hlf_audit_input)
@@ -232,12 +272,16 @@ def main():
                 str(structure_data.resolve()),
                 "--out",
                 str(inv_structure_out_dir.resolve()),
-            ]           
+            ]
+            # Sortie distincte : le second passage écrasait with_pruning/ et without_pruning/ du premier,
+            # et results_inv_structure_vr_only (attendu par config.FROZEN_INV_SUBDIR) n'était jamais produit.
+            inv_structure_vr_only_dir = inv_structure_out_dir.with_name(inv_structure_out_dir.name + "_vr_only")
+            inv_structure_vr_only_dir.mkdir(parents=True, exist_ok=True)
             structure_args_vr_only = [
                 "--data",
                 str(structure_data.resolve()),
                 "--out",
-                str(inv_structure_out_dir.resolve()),
+                str(inv_structure_vr_only_dir.resolve()),
                 "--mode", "vr-only",
             ]
             run_script(inv_structure_script, structure_args, "INV STRUCTURE")
@@ -245,6 +289,9 @@ def main():
         elif args.inv_structure_only:
             print(f"[INFO] Skipping INV STRUCTURE: HLF audit CSV not found at {hlf_audit_input}")
 
+    if FAILED_STEPS:
+        print(f"\n[FAILED] Étape(s) en échec : {FAILED_STEPS}. Sorties partielles dans : {out_dir}")
+        sys.exit(1)
     print(f"\n[DONE] All outputs in: {out_dir}")
 
 
