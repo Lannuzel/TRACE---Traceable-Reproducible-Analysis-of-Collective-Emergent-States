@@ -51,3 +51,10 @@ desktop.ini
 *.bak
 *.orig
 _tmp_*/
+
+# Outils de développement
+.pytest_cache/
+.ruff_cache/
+*.log
+~$*.xlsx
+.mplconfig/

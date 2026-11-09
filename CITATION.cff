@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use TRACE in research work, please cite it as below."
+title: "TRACE: A Reproducible Multimodal Pipeline for Extracting Nonverbal Indices of Team Coordination"
+type: software
+authors:
+  - family-names: Lannuzel
+    given-names: Tristan
+    affiliation: "CESI LINEACT"
+  - family-names: Biancardi
+    given-names: Beatrice
+    affiliation: "CESI LINEACT"
+  - family-names: Barange
+    given-names: Mukesh
+    affiliation: "CESI LINEACT"
+  - family-names: Buisine
+    given-names: Stéphanie
+    affiliation: "CESI LINEACT"
+repository-code: "https://github.com/Lannuzel/TRACE---Traceable-Reproducible-Analysis-of-Collective-Emergent-States"
+keywords:
+  - collective intelligence
+  - team coordination
+  - multimodal analysis
+  - eye tracking
+  - facial action units
+  - turn-taking
+  - virtual reality
+related:
+  - "BIM_Project_VR (VR application that produces the session recordings analysed by TRACE): https://github.com/Lannuzel/BIM_Project_VR"
