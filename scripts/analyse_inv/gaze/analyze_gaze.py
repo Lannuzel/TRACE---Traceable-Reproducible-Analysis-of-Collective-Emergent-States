@@ -48,7 +48,6 @@ Paramètres clés :
 
 import argparse
 import itertools
-import re
 import sys
 from pathlib import Path
 from typing import Dict, Optional
@@ -57,7 +56,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from common.metadata import extract_condition, extract_scenario, extract_timepoint, upsert_meta_cols
+from common.metadata import upsert_meta_cols
 from common.temporal import sliding_windows, episodes_from_bool
 from common.stats import shannon_entropy_bits
 
@@ -100,7 +99,7 @@ def _find_source_eye_file(data_dir: Path, tp: str, sc: str, grp: str, role: str)
     role_dir = data_dir / tp / "VR" / sc / grp / role
     if not role_dir.exists():
         return None
-    candidates = [p for p in role_dir.glob("*EyeTrackingData.csv") if "_old" not in str(p)]
+    candidates = [p for p in role_dir.glob("*EyeTrackingData.csv") if "_old" not in p.name]
     if not candidates:
         return None
     # Préfère merged s'il existe
@@ -113,18 +112,8 @@ def _extract_marker_time(eye_source_path: Path) -> Optional[float]:
     Lit le fichier EyeTrackingData source et retourne le temps Unity du MARKER.
     Retourne None si aucun MARKER trouvé.
     """
-    try:
-        raw = eye_source_path.read_bytes().decode("utf-8-sig", errors="replace")
-        for line in raw.splitlines():
-            if "MARKER" in line:
-                t_str = line.split(";")[0].strip().replace(",", ".")
-                try:
-                    return float(t_str)
-                except ValueError:
-                    continue
-    except Exception:
-        pass
-    return None
+    from common.unity_csv import marker_time_of_file
+    return marker_time_of_file(eye_source_path)
 
 
 def _load_corrected(path: Path) -> pd.DataFrame:

@@ -49,7 +49,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import scipy.signal as sps
-from matplotlib.animation import FuncAnimation, PillowWriter
+from matplotlib.animation import FuncAnimation
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, FancyArrowPatch
 from matplotlib.path import Path as MplPath
@@ -64,6 +64,8 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from common.audio_sync import detect_beep as detect_beep_robust  # noqa: E402
+from common.unity_csv import read_unity_csv  # noqa: E402
 from analyse_inv.face.analyze_aus_group import (  # noqa: E402
     add_binary_states,
     build_emotion_intensities,
@@ -79,9 +81,7 @@ from analyse_inv.speech.analyze_audio import (  # noqa: E402
     DEFAULT_MERGE_GAP,
     DEFAULT_THR_DB,
     SKIP_AFTER_BEEP,
-    detect_beep,
     effective_analysis_duration_s,
-    speech_segments,
 )
 from common.io_utils import (  # noqa: E402
     find_groups,
@@ -259,31 +259,15 @@ def detect_beep_fast(
     pre_silence: float = 0.2,
     scan_s: float = DEFAULT_BEEP_SCAN_S,
 ) -> tuple[float, int]:
-    try:
-        y, sr = read_wav_window(path, start_s=0.0, duration_s=scan_s)
-    except Exception:
-        return detect_beep(path, debug=False)
-
-    if y.size == 0:
-        return detect_beep(path, debug=False)
-
-    abs_y = np.abs(y)
-    peak_amp = float(abs_y.max())
-    if peak_amp <= 0:
-        return detect_beep(path, debug=False)
-
-    hard_thr = peak_ratio * peak_amp
-    cand_idx = np.where(abs_y >= hard_thr)[0]
-    if cand_idx.size == 0:
-        return detect_beep(path, debug=False)
-
-    min_gap = int(pre_silence * sr)
-    for idx in cand_idx:
-        if idx < min_gap:
-            continue
-        if float(abs_y[idx - min_gap : idx].max()) <= 0.1 * peak_amp:
-            return float(idx / sr), sr
-    return float(cand_idx[0] / sr), sr
+    """Bip de synchronisation : detecteur commun (tonalite 1 kHz soutenue), limite aux `scan_s` premieres secondes
+    puis a la piste entiere si rien n'est trouve (l'enregistrement demarre au chargement de la scene, le bip peut
+    arriver apres plusieurs minutes)."""
+    det = detect_beep_robust(path, scan_s=scan_s)
+    if not det.reliable and scan_s is not None:
+        det = detect_beep_robust(path)
+    if not det.reliable:
+        print(f"[WARN] bip peu fiable ({det.method}) : {path.name}")
+    return float(det.time_s), int(det.sr)
 
 
 def load_wav_mono_resampled(path: Path, start_s: float, target_sr: int) -> np.ndarray:
@@ -445,16 +429,27 @@ def preprocess_time_series_csv(
     rename_map: Optional[dict[str, str]] = None,
     usecols: Optional[Sequence[str]] = None,
 ) -> pd.DataFrame:
-    df = normalize_columns(read_csv_eu_fast(path, usecols=usecols))
-    if time_col not in df.columns:
-        raise ValueError(f"{path} : colonne {time_col} introuvable.")
+    """
+    Serie temporelle Unity (regard, positions) par le lecteur commun : accepte `Time` ou `Timestamp`, retire
+    MARKER/END, et place t=0 au MARKER (lancement de l'activite) quand il existe, sinon au premier echantillon.
+    Les couches regard et positions sont ainsi alignees sur la parole (bip) et le visage (MARKER).
+    """
+    parsed = read_unity_csv(path, time_col=time_col)
+    df = parsed.df
+    actual = parsed.time_col
+    if actual != time_col:
+        df = df.rename(columns={actual: time_col})
+    if usecols:
+        missing = [c for c in usecols if c not in df.columns and c != time_col]
+        if missing:
+            raise ValueError(f"{path} : colonnes manquantes {missing}")
+        df = df[[c for c in usecols if c in df.columns]].copy()
 
-    df = df.copy()
-    df[time_col] = pd.to_numeric(df[time_col].astype(str).str.replace(",", ".", regex=False), errors="coerce")
     df = df.dropna(subset=[time_col]).sort_values(time_col)
     if df.empty:
         raise ValueError(f"{path} : aucune ligne temporelle valide.")
-    df[time_col] = df[time_col] - float(df[time_col].iloc[0])
+    origin = parsed.marker_time if parsed.marker_time is not None else float(df[time_col].iloc[0])
+    df[time_col] = df[time_col] - float(origin)
 
     if rename_map:
         df = df.rename(columns=rename_map)
@@ -484,7 +479,8 @@ def load_vr_eye_samples(group_dir: Path) -> Dict[str, pd.DataFrame]:
         df = df.rename(columns={"Time": "time"})
         for col in ["time", "hit_x", "hit_y", "hit_z"]:
             df[col] = pd.to_numeric(df[col], errors="coerce")
-        df["object_id"] = df["object_id"].astype(str).fillna("")
+        # NaN -> chaine vide avant conversion (sinon "nan" devenait un objet partage dans la JVA)
+        df["object_id"] = df["object_id"].fillna("").astype(str).replace({"nan": "", "None": ""})
         df = df.dropna(subset=["time", "hit_x", "hit_y", "hit_z"]).reset_index(drop=True)
         by_role[role] = df
     return by_role
@@ -540,8 +536,12 @@ def load_face_streams(group_dir: Path) -> Dict[str, pd.DataFrame]:
 
     streams: dict[str, pd.DataFrame] = {}
     for role, file_path in files.items():
-        raw = normalize_columns(read_csv_eu_fast(file_path))
-        df = preprocess_time_align(raw, time_col="Timestamp")
+        if condition == "VR":
+            parsed = read_unity_csv(file_path, time_col="Timestamp", drop_aux_time=True)
+            df = preprocess_time_align(parsed.df, time_col="Timestamp", origin=parsed.marker_time)
+        else:
+            raw = normalize_columns(read_csv_eu_fast(file_path))
+            df = preprocess_time_align(raw, time_col="Timestamp")
         df = build_emotion_intensities(df)
         df = add_binary_states(
             df,

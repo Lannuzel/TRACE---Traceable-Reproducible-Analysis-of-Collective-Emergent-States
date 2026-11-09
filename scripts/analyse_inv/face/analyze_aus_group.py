@@ -24,7 +24,7 @@ Sortie :
 import argparse
 import sys
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -35,6 +35,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from common.constants import ROLES
 from common.metadata import extract_condition, extract_scenario, extract_timepoint
 from common.io_utils import read_csv_eu, normalize_columns, find_pc_facs_files, find_groups
+from common.unity_csv import NETTIME_COL, UTC_COL, choose_role_file, read_unity_csv, resolve_time_col
+
+# Trou de capture maximal (s) comblé par interpolation ; au-delà les valeurs restent NaN.
+MAX_GAP_FILL_S = 1.0
 from common.temporal import sliding_windows
 
 
@@ -51,23 +55,33 @@ def _detect_marker_rows(df: pd.DataFrame, time_col: str) -> pd.Series:
     ).any(axis=1)
 
 
-def preprocess_time_align(df_raw: pd.DataFrame, time_col: str = "Timestamp") -> pd.DataFrame:
+def preprocess_time_align(df_raw: pd.DataFrame, time_col: str = "Timestamp",
+                          origin: Optional[float] = None) -> pd.DataFrame:
     """
-    - Convertit Timestamp en float
-    - Aligne t=0 sur MARKER si présent, sinon t=min
+    - Accepte la colonne temps `Timestamp` (ancien format) ou `Time` (format BIM_Project_VR de novembre 2026,
+      avec `NetTime` et `Utc`, retirées ici), renommée `time_col`
+    - Aligne t=0 sur `origin` si fourni, sinon sur MARKER si présent, sinon t=min
     - Supprime lignes marker
-    - Set index=Timestamp (sec), tri, unique
-    - Convertit colonnes numériques, interpole
+    - Set index=time_col (sec), tri, unique
+    - Convertit colonnes numériques, interpole les trous courts (≤ MAX_GAP_FILL_S) sans extrapoler aux bords
     """
     df = df_raw.copy()
+    df.columns = [str(c).strip() for c in df.columns]
 
-    if time_col not in df.columns:
+    actual = resolve_time_col(df.columns, time_col)
+    if actual is None:
         raise ValueError(f"Colonne temps '{time_col}' introuvable. Colonnes: {list(df.columns)[:20]}...")
+    if actual != time_col:
+        df = df.rename(columns={actual: time_col})
+    df = df.drop(columns=[c for c in (NETTIME_COL, UTC_COL) if c in df.columns])
 
     df[time_col] = pd.to_numeric(df[time_col].astype(str).str.replace(",", ".", regex=False), errors="coerce")
 
     marker_mask = _detect_marker_rows(df, time_col)
-    if marker_mask.any():
+    if origin is not None:
+        df[time_col] = df[time_col] - float(origin)
+        df = df.loc[~marker_mask].copy()
+    elif marker_mask.any():
         marker_ts = df.loc[marker_mask, time_col].min()
         if pd.notna(marker_ts):
             df[time_col] = df[time_col] - float(marker_ts)
@@ -85,9 +99,30 @@ def preprocess_time_align(df_raw: pd.DataFrame, time_col: str = "Timestamp") -> 
     for col in df.columns:
         df[col] = pd.to_numeric(df[col].astype(str).str.replace(",", ".", regex=False), errors="coerce")
 
-    df = df.interpolate(method="linear", limit_direction="both")
+    df = _interpolate_gaps(df, MAX_GAP_FILL_S)
     df = df[~df.index.isna()].sort_index()
     return df
+
+
+def _interpolate_gaps(df: pd.DataFrame, max_gap_s: float) -> pd.DataFrame:
+    """
+    Interpolation linéaire sur l'axe temps réel (index), sans extrapolation aux bords ; les trous plus longs que
+    `max_gap_s` restent NaN (un visage perdu ou un casque retiré ne devient pas une activité inventée).
+    """
+    if df.empty:
+        return df
+    out = df.interpolate(method="index", limit_area="inside")
+    t = np.asarray(df.index, dtype=float)
+    for col in df.columns:
+        isna = df[col].isna().to_numpy()
+        if not isna.any():
+            continue
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], isna.astype(int), [0]))))
+        for s, e in zip(edges[::2], edges[1::2]):
+            gap = t[min(e, len(t) - 1)] - t[max(s - 1, 0)]
+            if gap > max_gap_s:
+                out.iloc[s:e, out.columns.get_loc(col)] = np.nan
+    return out
 
 
 # -------------------------
@@ -502,10 +537,8 @@ def process_one_group(
         files = {}
         for role in ROLES:
             folder = group_dir / role
-            cands = list(folder.glob("*_FaceTrackingData.csv"))
-            if len(cands) != 1:
-                raise RuntimeError(f"{folder}: attendu 1 *_FaceTrackingData.csv, trouvé {len(cands)}")
-            files[role] = cands[0]
+            # merged_* prioritaire, sinon le plus récent (plusieurs enregistrements possibles dans un dossier)
+            files[role] = choose_role_file(folder, "*_FaceTrackingData.csv", merged_name="merged_FaceTrackingData.csv")
         source = "VR"
     elif condition == "PC":
         files = find_pc_facs_files(group_dir)
@@ -517,8 +550,12 @@ def process_one_group(
     dfs: Dict[str, pd.DataFrame] = {}
     dt_by_role = {}
     for role, fp in files.items():
-        df_raw = normalize_columns(read_csv_eu(fp))
-        df = preprocess_time_align(df_raw, time_col="Timestamp")
+        if source == "VR":
+            parsed = read_unity_csv(fp, time_col="Timestamp", drop_aux_time=True)
+            df = preprocess_time_align(parsed.df, time_col="Timestamp", origin=parsed.marker_time)
+        else:
+            df_raw = normalize_columns(read_csv_eu(fp))
+            df = preprocess_time_align(df_raw, time_col="Timestamp")
         df = build_emotion_intensities(df)
         dfs[role] = df
         dt_by_role[role] = infer_dt_seconds(df)

@@ -11,9 +11,7 @@ Usage :
 Après validation du rapport, la reconstruction (Étape 2) sera dans reconstruct_eyetracking.py.
 """
 import argparse
-import sys
 import re
-import textwrap
 from pathlib import Path
 from datetime import datetime
 
@@ -47,147 +45,39 @@ ANGLE_VALID_DEG = 30.0
 # LECTURE ROBUSTE
 # ---------------------------------------------------------------------------
 
-def _detect_decimal(raw_line: str, sep: str) -> str:
-    """Détecte le séparateur décimal dans une ligne de données (virgule ou point)."""
-    fields = raw_line.strip().split(sep)
-    for f in fields:
-        f = f.strip()
-        if "," in f and "." not in f:
-            return ","
-        if "." in f and "," not in f:
-            return "."
-    return "."  # défaut
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from common.unity_csv import read_unity_csv  # noqa: E402
 
 
 def read_eye_csv(path: Path) -> tuple[pd.DataFrame, list[str], str, str]:
     """
-    Lit un fichier EyeTrackingData CSV avec gestion des lignes MARKER et du token END.
+    Lit un fichier EyeTrackingData CSV (lecteur commun common.unity_csv : MARKER, END, décimale, Time/Timestamp).
     Renvoie (df_data, markers_list, sep_dec, warnings_str).
-    - df_data : lignes données uniquement (MARKER et END exclus)
-    - markers_list : [(time_str, raw_line), ...]
     """
-    raw = path.read_bytes().decode("utf-8-sig", errors="replace")
-    # Supprime le token END collé à la dernière ligne
-    raw = re.sub(r"END\s*$", "", raw.rstrip()) + "\n"
-
-    lines = raw.splitlines()
-    if not lines:
-        return pd.DataFrame(), [], ".", "fichier vide"
-
-    header_line = lines[0]
-    sep = ";"
-    data_lines = []
-    marker_lines = []
-    warnings = []
-
-    # Détection décimale sur la première ligne de données
-    sep_dec = "."
-    for ln in lines[1:]:
-        if ln.strip() == "" or "MARKER" in ln:
-            continue
-        sep_dec = _detect_decimal(ln, sep)
-        break
-
-    for ln in lines[1:]:
-        stripped = ln.strip()
-        if stripped == "":
-            continue
-        parts = stripped.split(sep)
-        if len(parts) == 2 and "MARKER" in parts[1]:
-            marker_lines.append((parts[0].strip(), stripped))
-            continue
-        data_lines.append(stripped)
-
-    if not data_lines:
-        return pd.DataFrame(), marker_lines, sep_dec, "aucune ligne de données"
-
-    # Parse
-    from io import StringIO
-    content = header_line + "\n" + "\n".join(data_lines)
     try:
-        df = pd.read_csv(
-            StringIO(content),
-            sep=sep,
-            decimal=sep_dec,
-            engine="python",
-            encoding="utf-8",
-        )
-    except Exception as e:
-        return pd.DataFrame(), marker_lines, sep_dec, f"erreur parse: {e}"
-
-    # Normalise les noms de colonnes
-    df.columns = [c.strip() for c in df.columns]
-
-    # Convertit Time en float si besoin
-    if "Time" in df.columns and df["Time"].dtype == object:
-        df["Time"] = pd.to_numeric(
-            df["Time"].str.replace(",", "."), errors="coerce"
-        )
-
-    for col in ["RayOriginX", "RayOriginY", "RayOriginZ",
-                "HitPointX", "HitPointY", "HitPointZ"]:
-        if col in df.columns and df[col].dtype == object:
-            df[col] = pd.to_numeric(
-                df[col].astype(str).str.replace(",", "."), errors="coerce"
-            )
-
-    return df, marker_lines, sep_dec, "; ".join(warnings) if warnings else "OK"
+        parsed = read_unity_csv(path, time_col="Time")
+    except ValueError as e:
+        return pd.DataFrame(), [], ".", f"erreur parse: {e}"
+    df = parsed.df
+    if parsed.time_col != "Time":
+        df = df.rename(columns={parsed.time_col: "Time"})
+    markers = [(f"{t}", "MARKER") for t in parsed.markers]
+    if df.empty:
+        return df, markers, parsed.decimal, "aucune ligne de données"
+    return df, markers, parsed.decimal, "OK"
 
 
 def read_pos_csv(path: Path) -> tuple[pd.DataFrame, str, str]:
     """
-    Lit un fichier UsersPositions CSV.
+    Lit un fichier UsersPositions CSV (lecteur commun).
     Renvoie (df, time_col, warnings_str).
     """
-    raw = path.read_bytes().decode("utf-8-sig", errors="replace")
-    lines = raw.splitlines()
-    if not lines:
-        return pd.DataFrame(), "", "fichier vide"
-
-    sep = ";"
-    sep_dec = "."
-    for ln in lines[1:]:
-        if ln.strip():
-            sep_dec = _detect_decimal(ln, sep)
-            break
-
-    from io import StringIO
     try:
-        df = pd.read_csv(
-            StringIO(raw),
-            sep=sep,
-            decimal=sep_dec,
-            engine="python",
-            encoding="utf-8",
-        )
-    except Exception as e:
+        parsed = read_unity_csv(path, time_col="Timestamp")
+    except ValueError as e:
         return pd.DataFrame(), "", f"erreur parse: {e}"
-
-    df.columns = [c.strip() for c in df.columns]
-
-    # Identifie colonne temps
-    time_col = ""
-    for cand in ["Timestamp", "Time"]:
-        if cand in df.columns:
-            time_col = cand
-            break
-    if not time_col:
-        return df, "", "colonne temps non identifiée"
-
-    if df[time_col].dtype == object:
-        df[time_col] = pd.to_numeric(
-            df[time_col].astype(str).str.replace(",", "."), errors="coerce"
-        )
-
-    for col in df.columns:
-        if col == time_col:
-            continue
-        if df[col].dtype == object:
-            df[col] = pd.to_numeric(
-                df[col].astype(str).str.replace(",", "."), errors="coerce"
-            )
-
-    return df, time_col, "OK"
+    return parsed.df, parsed.time_col, "OK"
 
 
 # ---------------------------------------------------------------------------

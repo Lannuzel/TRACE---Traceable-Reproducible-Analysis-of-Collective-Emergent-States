@@ -43,9 +43,6 @@ Usage :
         --group bim015
 """
 import argparse
-import re
-import sys
-from io import StringIO
 from pathlib import Path
 from datetime import datetime
 
@@ -76,6 +73,11 @@ MIN_VALID_PLATEAU_FRAC = 0.30
 # I/O (minimal, autonome)
 # ---------------------------------------------------------------------------
 
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from common.unity_csv import read_unity_csv  # noqa: E402
+
+
 def _to_numeric(df: pd.DataFrame) -> pd.DataFrame:
     for col in df.columns:
         if df[col].dtype == object:
@@ -86,33 +88,19 @@ def _to_numeric(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def read_pos(path: Path) -> tuple[pd.DataFrame, str]:
-    raw = path.read_bytes().decode("utf-8-sig", errors="replace")
-    sep_dec = "."
-    for ln in raw.splitlines()[1:]:
-        if ln.strip():
-            if "," in ln.split(";")[0].split(",")[0] if ";" in ln else ",":
-                sep_dec = ","
-            break
-    df = pd.read_csv(StringIO(raw), sep=";", decimal=",", engine="python")
-    df.columns = [c.strip() for c in df.columns]
-    df = _to_numeric(df)
-    time_col = next((c for c in ["Timestamp", "Time"] if c in df.columns), "")
-    return df.dropna(subset=[time_col]) if time_col else df, time_col
+    """Positions (lecteur commun) : (df, time_col) avec time_col = Timestamp ou Time."""
+    parsed = read_unity_csv(path, time_col="Timestamp")
+    df = parsed.df.dropna(subset=[parsed.time_col])
+    return df, parsed.time_col
 
 
 def read_eye_raw(path: Path) -> pd.DataFrame:
-    raw = path.read_bytes().decode("utf-8-sig", errors="replace")
-    raw = re.sub(r"END\s*$", "", raw.rstrip()) + "\n"
-    lines = raw.splitlines()
-    data_lines = [l for l in lines[1:] if l.strip() and "MARKER" not in l]
-    df = pd.read_csv(
-        StringIO(lines[0] + "\n" + "\n".join(data_lines)),
-        sep=";", decimal=",", engine="python"
-    )
-    df.columns = [c.strip() for c in df.columns]
-    return _to_numeric(df).dropna(subset=["Time"])
-
-
+    """Eye-tracking brut (lecteur commun) : lignes MARKER et token END retirés, colonne temps nommée Time."""
+    parsed = read_unity_csv(path, time_col="Time")
+    df = parsed.df
+    if parsed.time_col != "Time":
+        df = df.rename(columns={parsed.time_col: "Time"})
+    return df.dropna(subset=["Time"])
 def read_corrected(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, sep=";", decimal=".", engine="python")
     df.columns = [c.strip() for c in df.columns]

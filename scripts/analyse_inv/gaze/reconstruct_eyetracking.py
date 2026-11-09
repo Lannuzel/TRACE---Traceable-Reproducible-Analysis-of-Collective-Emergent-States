@@ -23,8 +23,6 @@ Options :
 """
 import argparse
 import re
-import sys
-from io import StringIO
 from pathlib import Path
 from datetime import datetime
 
@@ -59,74 +57,28 @@ HEAD_OFFSET_THRESHOLD_DEFAULT = 0.8   # m : si Y_med < seuil → position est la
 # I/O ROBUSTE (identique au diagnostic, dupliqué pour autonomie du script)
 # ---------------------------------------------------------------------------
 
-def _detect_decimal(line: str, sep: str = ";") -> str:
-    for f in line.split(sep):
-        f = f.strip()
-        if "," in f and "." not in f:
-            return ","
-        if "." in f and "," not in f:
-            return "."
-    return "."
+# ---------------------------------------------------------------------------
+# I/O : lecteur commun des CSV Unity (common.unity_csv), partagé avec diagnose / refine / analyze_gaze
+# ---------------------------------------------------------------------------
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from common.unity_csv import read_unity_csv  # noqa: E402
 
 
 def read_eye_csv(path: Path) -> tuple[pd.DataFrame, list[tuple[str, str]], str]:
-    """Retourne (df_data, markers, sep_dec)."""
-    raw = path.read_bytes().decode("utf-8-sig", errors="replace")
-    raw = re.sub(r"END\s*$", "", raw.rstrip()) + "\n"
-    lines = raw.splitlines()
-    if not lines:
-        return pd.DataFrame(), [], "."
-
-    sep_dec = "."
-    for ln in lines[1:]:
-        if ln.strip() and "MARKER" not in ln:
-            sep_dec = _detect_decimal(ln)
-            break
-
-    data_lines, markers = [], []
-    for ln in lines[1:]:
-        stripped = ln.strip()
-        if not stripped:
-            continue
-        parts = stripped.split(";")
-        if len(parts) == 2 and "MARKER" in parts[1]:
-            markers.append((parts[0].strip(), stripped))
-        else:
-            data_lines.append(stripped)
-
-    if not data_lines:
-        return pd.DataFrame(), markers, sep_dec
-
-    df = pd.read_csv(
-        StringIO(lines[0] + "\n" + "\n".join(data_lines)),
-        sep=";", decimal=sep_dec, engine="python"
-    )
-    df.columns = [c.strip() for c in df.columns]
-    for col in df.columns:
-        if df[col].dtype == object:
-            df[col] = pd.to_numeric(
-                df[col].astype(str).str.replace(",", "."), errors="coerce"
-            )
-    return df, markers, sep_dec
+    """Retourne (df_data, markers, sep_dec). Les colonnes texte (ObjectHit, PlayerLooked) sont conservées."""
+    parsed = read_unity_csv(path, time_col="Time")
+    df = parsed.df
+    if parsed.time_col != "Time":
+        df = df.rename(columns={parsed.time_col: "Time"})
+    markers = [(f"{t}", "MARKER") for t in parsed.markers]
+    return df, markers, parsed.decimal
 
 
 def read_pos_csv(path: Path) -> tuple[pd.DataFrame, str]:
-    """Retourne (df, time_col)."""
-    raw = path.read_bytes().decode("utf-8-sig", errors="replace")
-    sep_dec = "."
-    for ln in raw.splitlines()[1:]:
-        if ln.strip():
-            sep_dec = _detect_decimal(ln)
-            break
-    df = pd.read_csv(StringIO(raw), sep=";", decimal=sep_dec, engine="python")
-    df.columns = [c.strip() for c in df.columns]
-    for col in df.columns:
-        if df[col].dtype == object:
-            df[col] = pd.to_numeric(
-                df[col].astype(str).str.replace(",", "."), errors="coerce"
-            )
-    time_col = next((c for c in ["Timestamp", "Time"] if c in df.columns), "")
-    return df, time_col
+    """Retourne (df, time_col) ; time_col vaut Timestamp ou Time selon la version de l'application."""
+    parsed = read_unity_csv(path, time_col="Timestamp")
+    return parsed.df, parsed.time_col
 
 
 # ---------------------------------------------------------------------------
