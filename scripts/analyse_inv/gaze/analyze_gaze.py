@@ -28,13 +28,13 @@ Métriques produites :
 
 Usage :
     python analyze_gaze.py \
-        --corrected-dir D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected \
-        --out-dir       D:/Analyse_donnee/Longitudinale/results/INV/gaze_directional
+        --corrected-dir <RESULTATS>/eyetracking_corrected \
+        --out-dir       <RESULTATS>/INV/gaze_directional
 
     # Groupes spécifiques
     python analyze_gaze.py \
-        --corrected-dir D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected \
-        --out-dir D:/Analyse_donnee/Longitudinale/results/INV/gaze_directional \
+        --corrected-dir <RESULTATS>/eyetracking_corrected \
+        --out-dir <RESULTATS>/INV/gaze_directional \
         --groups bim015 bim066
 
 Paramètres clés :
@@ -594,18 +594,16 @@ def main():
         description="Analyse gaze directionnelle VR (sans maillage BIM)."
     )
     parser.add_argument(
-        "--corrected-dir",
-        default="D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected",
-        type=Path,
+        "--corrected-dir", required=True, type=Path,
+        help="Dossier des CSV corriges (sortie de reconstruct_eyetracking.py / refine_yaw_eyetracking.py)",
     )
     parser.add_argument(
-        "--data-dir", default="D:/data_e2", type=Path,
-        help="Dossier donnees brutes pour lire les MARKERs (defaut: D:/data_e2)"
+        "--data-dir", required=True, type=Path,
+        help="Dossier des donnees brutes : le MARKER de chaque role y est lu pour recaler les trois casques"
     )
     parser.add_argument(
-        "--out-dir",
-        default="D:/Analyse_donnee/Longitudinale/results/INV/gaze_directional",
-        type=Path,
+        "--out-dir", required=True, type=Path,
+        help="Dossier de sortie (ex: <RESULTATS>/INV/gaze_directional)",
     )
     parser.add_argument("--groups", nargs="*", default=None,
                         help="Filtrer sur des groupes spécifiques (ex: bim015 bim066)")

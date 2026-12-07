@@ -2328,13 +2328,13 @@ def main():
     )
     ap.add_argument(
         "--data",
-        default=r"D:\Analyse_donnee\Longitudinale\results\INV\high_level_features_audit.csv",
-        help="Fichier de features INV (CSV)",
+        required=True,
+        help="Fichier de features INV (CSV), ex. <RESULTATS>/INV/high_level_features_audit.csv",
     )
     ap.add_argument(
         "--out",
         default=None,
-        help="Dossier de sortie racine (auto si non spécifié)",
+        help="Dossier de sortie racine (défaut : results_inv_structure[_vr_only] deux niveaux au-dessus de --data)",
     )
     ap.add_argument("--max-missing", type=float, default=0.20,
                     help="Seuil max de valeurs manquantes par feature (défaut 0.20)")
@@ -2370,7 +2370,7 @@ def main():
 
     # Dossier de sortie racine
     if args.out is None:
-        base_out = Path(r"D:\Analyse_donnee\Longitudinale\results")
+        base_out = data_path.resolve().parent.parent
         if args.mode == "vr-only":
             out_dir_root = base_out / "results_inv_structure_vr_only"
         else:

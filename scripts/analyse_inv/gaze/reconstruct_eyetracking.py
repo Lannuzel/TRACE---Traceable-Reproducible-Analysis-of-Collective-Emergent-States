@@ -9,8 +9,8 @@ Ce script ne s'exécute que sur les sessions dont le bug est confirmé par le di
 
 Usage :
     python reconstruct_eyetracking.py \
-        --data-dir D:/data_e2 \
-        --out-dir  D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected
+        --data-dir <DONNEES> \
+        --out-dir  <RESULTATS>/eyetracking_corrected
 
 Options :
     --group bim015          Restreindre à un groupe
@@ -547,12 +547,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Reconstruction eye-tracking VR (Étapes 1.5+2). Lance après validation du diagnostic."
     )
-    parser.add_argument("--data-dir", default="D:/data_e2", type=Path)
-    parser.add_argument(
-        "--out-dir",
-        default="D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected",
-        type=Path,
-    )
+    parser.add_argument("--data-dir", required=True, type=Path, help="Dossier des donnees brutes")
+    parser.add_argument("--out-dir", required=True, type=Path, help="Dossier des CSV corriges")
     parser.add_argument("--group", default=None)
     parser.add_argument(
         "--head-offset", type=float, default=0.0,

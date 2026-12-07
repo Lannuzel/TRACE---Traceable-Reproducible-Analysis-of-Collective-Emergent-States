@@ -6,7 +6,7 @@ diagnose_eyetracking.py — Étapes 0 + 1 du pipeline de diagnostic eye-tracking
            alignement temporel, production de rapport_diagnostic_eyetracking.md.
 
 Usage :
-    python diagnose_eyetracking.py --data-dir D:/data_e2 --out-dir D:/Analyse_donnee/Longitudinale/results/eyetracking_diagnostic
+    python diagnose_eyetracking.py --data-dir <DONNEES> --out-dir <RESULTATS>/eyetracking_diagnostic
 
 Après validation du rapport, la reconstruction (Étape 2) sera dans reconstruct_eyetracking.py.
 """
@@ -474,13 +474,13 @@ def make_session_id(s: dict) -> str:
     return f"{s['timepoint']}__{s['scenario']}__{s['group']}__{s['role']}"
 
 
-def generate_report(sessions_results: list[dict], out_dir: Path) -> Path:
+def generate_report(sessions_results: list[dict], out_dir: Path, data_dir: Path | None = None) -> Path:
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [
         f"# Rapport diagnostic eye-tracking VR",
         f"",
         f"Généré le {now}  ",
-        f"Données : `D:/data_e2`  ",
+        f"Données : `{data_dir if data_dir is not None else 'non précisé'}`  ",
         f"Script : `diagnose_eyetracking.py`",
         f"",
         "---",
@@ -634,7 +634,7 @@ def generate_report(sessions_results: list[dict], out_dir: Path) -> Path:
         "",
         "Pour procéder à l'Étape 2 (reconstruction), valider ce rapport puis lancer :  ",
         "```",
-        "python reconstruct_eyetracking.py --data-dir D:/data_e2 --out-dir <SORTIE>",
+        f"python reconstruct_eyetracking.py --data-dir {data_dir if data_dir is not None else '<DONNEES>'} --out-dir <SORTIE>",
         "```",
         "",
     ]
@@ -652,12 +652,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Diagnostic eye-tracking VR (Étapes 0+1). Rapport seulement, aucune correction."
     )
-    parser.add_argument("--data-dir", default="D:/data_e2", type=Path)
-    parser.add_argument(
-        "--out-dir",
-        default="D:/Analyse_donnee/Longitudinale/results/eyetracking_diagnostic",
-        type=Path,
-    )
+    parser.add_argument("--data-dir", required=True, type=Path, help="Dossier des donnees brutes")
+    parser.add_argument("--out-dir", required=True, type=Path, help="Dossier du rapport de diagnostic")
     parser.add_argument("--group", default=None, help="Restreindre à un groupe (ex: bim015)")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
@@ -697,7 +693,7 @@ def main():
         print(f"  {sid} : Check1={icon1}  Check2={icon2}")
 
     print(f"\n[Rapport] Génération du rapport markdown …")
-    report_path = generate_report(results, args.out_dir)
+    report_path = generate_report(results, args.out_dir, args.data_dir)
     print(f"  ✅ Rapport écrit : {report_path}")
 
     # Résumé console

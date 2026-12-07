@@ -37,9 +37,9 @@ Statuts possibles (direction_assumption) :
 
 Usage :
     python refine_yaw_eyetracking.py \
-        --corrected-dir D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected \
-        --data-dir      D:/data_e2 \
-        --out-dir       D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected \
+        --corrected-dir <RESULTATS>/eyetracking_corrected \
+        --data-dir      <DONNEES> \
+        --out-dir       <RESULTATS>/eyetracking_corrected \
         --group bim015
 """
 import argparse
@@ -738,17 +738,10 @@ def main():
     parser = argparse.ArgumentParser(
         description="Étape 1.6 : estimation yaw playspace→monde par Kabsch + correction DirXYZ."
     )
-    parser.add_argument(
-        "--corrected-dir",
-        default="D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected",
-        type=Path,
-    )
-    parser.add_argument("--data-dir", default="D:/data_e2", type=Path)
-    parser.add_argument(
-        "--out-dir",
-        default="D:/Analyse_donnee/Longitudinale/results/eyetracking_corrected",
-        type=Path,
-    )
+    parser.add_argument("--corrected-dir", required=True, type=Path, help="Dossier des CSV corriges a affiner")
+    parser.add_argument("--data-dir", required=True, type=Path, help="Dossier des donnees brutes")
+    parser.add_argument("--out-dir", required=True, type=Path,
+                        help="Dossier de sortie (peut etre le dossier des CSV corriges)")
     parser.add_argument("--group", default=None, help="Restreindre à un groupe")
     parser.add_argument(
         "--teleport-thresh", type=float, default=TELEPORT_THRESH_M,
