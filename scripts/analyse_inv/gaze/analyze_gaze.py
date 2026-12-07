@@ -336,8 +336,10 @@ def mutual_gaze_directional(
                 mutual = mut2
 
         any_mutual |= mutual
-        valid = ~(np.isnan(angle_12) & np.isnan(angle_21))
-        pair_ratios.append(float(np.sum(mutual) / max(np.sum(valid), 1)))
+        # Le regard mutuel n'est évaluable que si les deux angles sont définis (et non l'un des deux).
+        valid = ~(np.isnan(angle_12) | np.isnan(angle_21))
+        if np.any(valid):
+            pair_ratios.append(float(np.sum(mutual) / np.sum(valid)))
 
     n, tot, mean_dur = episodes_from_bool(any_mutual, fs)
     ratio = float(np.mean(pair_ratios)) if pair_ratios else np.nan

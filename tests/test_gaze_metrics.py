@@ -41,3 +41,20 @@ def test_convergence_ratio_denominator_is_comparable_frames():
     assert m["gaze_convergence_ratio"] == 0.0
     m = ag.convergence_metrics({"a": _dirs(n, NAN3), "b": _dirs(n, [0.0, 0.0, 1.0])}, FS, 20.0)
     assert np.isnan(m["gaze_convergence_ratio"])
+
+
+def test_mutual_gaze_ratio_needs_both_angles():
+    n = 200
+    pos = {"a": _dirs(n, [0.0, 1.6, 0.0]), "b": _dirs(n, [0.0, 1.6, 2.0])}
+    a = _dirs(n, [0.0, 0.0, 1.0])     # a regarde b
+    a[n // 2:] = NAN3                 # direction de a perdue sur la seconde moitié
+    dirs = {"a": a, "b": _dirs(n, [0.0, 0.0, -1.0])}   # b regarde a
+    m = ag.mutual_gaze_directional(dirs, pos, FS, threshold_deg=30.0)
+    assert m["mutual_gaze_ratio"] == pytest.approx(1.0)   # valait 0,5 : la moitié non évaluable comptait
+    assert m["mutual_gaze_dur_total_s"] == pytest.approx(n / 2 / FS)
+
+    # b regarde ailleurs : pas de regard mutuel ; rien d'évaluable : ratio indéfini.
+    m = ag.mutual_gaze_directional({"a": _dirs(n, [0.0, 0.0, 1.0]), "b": _dirs(n, [1.0, 0.0, 0.0])}, pos, FS, 30.0)
+    assert m["mutual_gaze_ratio"] == 0.0
+    m = ag.mutual_gaze_directional({"a": _dirs(n, NAN3), "b": _dirs(n, [0.0, 0.0, -1.0])}, pos, FS, 30.0)
+    assert np.isnan(m["mutual_gaze_ratio"])
