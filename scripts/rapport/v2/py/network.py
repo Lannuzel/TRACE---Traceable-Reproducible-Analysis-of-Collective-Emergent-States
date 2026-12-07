@@ -6,6 +6,7 @@ de corrélations fortes du rapport.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -21,11 +22,23 @@ except ImportError:
     HAS_NX = False
 
 
-_FAMILY_RULES: list[tuple[str, list[str]]] = [
+# Règles de classement, dans l'ordre d'évaluation. Les préfixes de modalité passent avant les règles
+# par sous-chaîne, et les codes du questionnaire (CRE, SOC, SPE, TSK, COR, COM) ne sont reconnus que
+# comme mots entiers : en sous-chaîne, « spe » classait `audio_avg_speaking_turn_duration_s` dans le
+# questionnaire, et « cor » toute variable contenant « score ».
+_SUBSTRING_FIRST: list[tuple[str, list[str]]] = [
     ("performance",  ["score_perf", "score_final", "perf_tsk", "performance"]),
     ("tci",          ["c_score", "rme", "c_factor"]),
-    ("riedl",        ["skill", "effort", "strategy", "congruance", "congruence", "contribution"]),
-    ("questionnaire",["cre", "soc", "spe", "tsk", "cor", "com"]),
+]
+_PREFIX_RULES: list[tuple[str, tuple[str, ...]]] = [
+    ("audio",        ("audio_",)),
+    ("gaze",         ("gaze_", "mutual_gaze", "shared_obj", "visual_attention")),
+    ("face",         ("face_", "smile_", "joy_", "sad_")),
+]
+_SUBSTRING_RIEDL = ["skill", "effort", "strategy", "congruance", "congruence", "contribution"]
+_QUESTIONNAIRE_CODES = {"cre", "soc", "spe", "tsk", "cor", "com"}
+_QUESTIONNAIRE_SUBSTRINGS = ["cohesion", "questionnaire", "tms_"]
+_SUBSTRING_LAST: list[tuple[str, list[str]]] = [
     ("audio",        ["audio_", "mean_turn", "turn_", "pause_", "overlap_", "speaking_"]),
     ("gaze",         ["gaze", "shared_obj", "visual_attention", "mutual_gaze"]),
     ("face",         ["face_", "smile_", "negative_affect",
@@ -48,9 +61,22 @@ _FAMILY_COLORS: dict[str, str] = {
 
 def classify_variable(var: str) -> str:
     """Classe une variable dans une famille selon son nom."""
-    v = var.lower()
-    for family, patterns in _FAMILY_RULES:
-        if any(p.lower() in v for p in patterns):
+    v = str(var).strip().lower()
+    for family, patterns in _SUBSTRING_FIRST:
+        if any(p in v for p in patterns):
+            return family
+    if v.startswith("tms_") and v.endswith("_idx"):      # composites HLF, pas le questionnaire TMS
+        return "high_level"
+    for family, prefixes in _PREFIX_RULES:
+        if v.startswith(prefixes):
+            return family
+    if any(p in v for p in _SUBSTRING_RIEDL):
+        return "riedl"
+    tokens = set(re.split(r"[^a-z0-9]+", v))
+    if tokens & _QUESTIONNAIRE_CODES or any(p in v for p in _QUESTIONNAIRE_SUBSTRINGS):
+        return "questionnaire"
+    for family, patterns in _SUBSTRING_LAST:
+        if any(p in v for p in patterns):
             return family
     return "other"
 
