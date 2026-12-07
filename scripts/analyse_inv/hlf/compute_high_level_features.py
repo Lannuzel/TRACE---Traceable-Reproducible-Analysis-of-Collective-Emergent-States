@@ -270,11 +270,14 @@ def load_gaze_group(path: str) -> pd.DataFrame:
     # Alias durée moyenne convergence (ancienne = shared_obj_dur_mean_s)
     if "shared_obj_ratio" not in df.columns and "group_shared_obj_pct_mean" in df.columns:
         df["gaze_convergence_ratio"] = pd.to_numeric(df["group_shared_obj_pct_mean"], errors="coerce")
-    if "gaze_convergence_dur_total_s" in df.columns:
-        df["gaze_convergence_episode_dur_mean_s"] = df["gaze_convergence_dur_total_s"]
-        df["log_gaze_convergence_episode_dur_mean_s"] = np.log1p(
-            pd.to_numeric(df["gaze_convergence_dur_total_s"], errors="coerce").clip(lower=0)
-        )
+    # Durée moyenne d'un épisode de convergence = durée totale / nombre d'épisodes (NaN sans épisode).
+    # Jusqu'en novembre 2026 cette colonne recopiait la durée totale, malgré son nom.
+    if "gaze_convergence_dur_total_s" in df.columns and "gaze_convergence_n_episodes" in df.columns:
+        tot = pd.to_numeric(df["gaze_convergence_dur_total_s"], errors="coerce").clip(lower=0)
+        n_ep = pd.to_numeric(df["gaze_convergence_n_episodes"], errors="coerce")
+        mean_dur = (tot / n_ep).where(n_ep > 0)
+        df["gaze_convergence_episode_dur_mean_s"] = mean_dur
+        df["log_gaze_convergence_episode_dur_mean_s"] = np.log1p(mean_dur)
 
     if "gaze_entropy_dir_mean" in df.columns:
         df["gaze_focus_proxy"] = 1.0 - pd.to_numeric(df["gaze_entropy_dir_mean"], errors="coerce")

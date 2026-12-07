@@ -65,3 +65,21 @@ def test_sum_available_terms_all_missing_is_nan():
     terms = [pd.Series([1.0, np.nan, np.nan]), pd.Series([2.0, 3.0, np.nan])]
     np.testing.assert_allclose(hlf._sum_available_terms(terms), [3.0, 3.0, np.nan])
     assert np.isnan(hlf._sum_available_terms([]))
+
+def test_convergence_episode_mean_duration_is_total_over_count(tmp_path):
+    path = tmp_path / "ALL_metrics_overall.csv"
+    pd.DataFrame({
+        "group_id": ["bim011", "bim012", "bim013"],
+        "condition": ["VR"] * 3,
+        "scenario": ["S1"] * 3,
+        "timepoint": ["T1"] * 3,
+        "interaction_duration_s": [600.0, 600.0, 600.0],
+        "gaze_convergence_ratio": [0.4, 0.2, 0.0],
+        "gaze_convergence_n_episodes": [40, 10, 0],
+        "gaze_convergence_dur_total_s": [120.0, 45.0, 0.0],
+    }).to_csv(path, index=False)
+    out = hlf.load_gaze_group(str(path)).set_index("group_id")
+    assert out.loc["bim011", "gaze_convergence_episode_dur_mean_s"] == pytest.approx(3.0)
+    assert out.loc["bim012", "gaze_convergence_episode_dur_mean_s"] == pytest.approx(4.5)
+    assert np.isnan(out.loc["bim013", "gaze_convergence_episode_dur_mean_s"])   # aucun épisode
+    assert out.loc["bim011", "log_gaze_convergence_episode_dur_mean_s"] == pytest.approx(np.log1p(3.0))

@@ -1882,19 +1882,18 @@ INV_FEATURES: dict[str, dict[str, Any]] = {
         "regression_preferred": False,
         "report_preferred": False,
         "reference": "analyze_gaze.py",
-        "description": "log1p(durée TOTALE de convergence directionnelle, s) — exclue de la PCA (durée absolue)",
+        "description": "log1p(durée moyenne d'un épisode de convergence directionnelle, s) — exclue de la PCA",
         "calc_method": (
-            "log1p(gaze_convergence_dur_total_s) — compute_high_level_features.py. "
-            "⚠ Le nom '..._episode_dur_mean_s' est TROMPEUR : la valeur calculée est la "
-            "durée TOTALE de convergence (gaze_convergence_dur_total_s), et NON une durée "
-            "moyenne par épisode. Le nom est un artefact hérité de l'ancienne pipeline objet "
-            "(log_gaze_shared_obj_episode_dur_mean_s) ; conservé pour ne pas casser les CSV "
-            "existants, mais description et transformation alignées ici sur le calcul réel. "
-            "Exclue de la PCA (durée absolue, cf. _EXCLUDED_EXACT_NAMES / convention rate/count)."
+            "log1p(gaze_convergence_dur_total_s / gaze_convergence_n_episodes), NaN sans épisode — "
+            "compute_high_level_features.py. Jusqu'en novembre 2026 la valeur calculée était la durée "
+            "TOTALE de convergence malgré le nom (artefact de l'ancienne pipeline objet) ; les CSV "
+            "produits avant cette date portent donc une durée totale dans cette colonne. "
+            "Reste exclue de la PCA (_EXCLUDED_EXACT_NAMES) tant que l'équipe n'a pas réévalué sa "
+            "redondance avec les autres indices de convergence sur des données recalculées."
         ),
         "reason": (
             "Distribution brute potentiellement asymétrique ; log-transform conservé par symétrie "
-            "avec l'ancienne pipeline. Nom hérité trompeur (durée totale, pas moyenne par épisode) — "
+            "avec l'ancienne pipeline. Valeur corrigée en novembre 2026 (moyenne par épisode) — "
             "voir calc_method."
         ),
     },
