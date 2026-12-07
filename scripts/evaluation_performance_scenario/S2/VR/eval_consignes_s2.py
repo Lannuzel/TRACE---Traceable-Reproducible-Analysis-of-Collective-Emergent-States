@@ -202,9 +202,9 @@ def load_vr_participant_final(path: str) -> pd.DataFrame:
 
 # -------------------------- Parsing "consigne" tokens --------------------------
 
-# Ex: "1_CylinderMurV2" (solution) ; "CylinderMurV2(Clone)" (participant)
-_HOST_PAT = re.compile(r"\b(MUR|SOL)\b", re.IGNORECASE)
-_SHAPE_PAT = re.compile(r"\b(CYLINDER|SQUARE|CIRC|RECT)\b", re.IGNORECASE)
+# Ex: "1_CylinderMurV2", "8_SquareHoleWallV2", "10_CylinderSolV2", "15_SquareHoleFloorV2" (solution) ;
+# "CylinderMurV2(Clone)" (participant). L'hôte est accolé au reste du nom : pas de frontière de mot.
+_HOST_TOKENS = (("MUR", "MUR"), ("WALL", "MUR"), ("SOL", "SOL"), ("FLOOR", "SOL"))
 
 def _normalize_obj_name(name: str) -> str:
     s = (name or "").strip()
@@ -217,13 +217,12 @@ def parse_host_shape(name: str) -> Tuple[str, str]:
     host ∈ {"SOL","MUR","UNK"}
     shape ∈ {"CIRCULAIRE","RECTANGULAIRE","UNK"}
 
-    - host: détecté via "Mur"/"Sol"
+    - host: détecté via "Mur"/"Wall" et "Sol"/"Floor" dans le nom du prefab
     - shape: Cylinder -> circulaire ; SquareHole -> rectangulaire
     """
     s = _normalize_obj_name(name).upper()
 
-    mh = _HOST_PAT.search(s)
-    host = mh.group(1).upper() if mh else "UNK"
+    host = next((h for token, h in _HOST_TOKENS if token in s), "UNK")
 
     # shape inference
     if "CYLINDER" in s:
