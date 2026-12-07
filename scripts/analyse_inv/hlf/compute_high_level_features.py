@@ -454,6 +454,21 @@ class Weights:
     face_sad_sync_penalty: float = -0.05
 
 
+def _sum_available_terms(terms: List[pd.Series]):
+    """
+    Somme pondérée des termes disponibles, ligne par ligne.
+
+    Un terme absent pour une ligne (NaN) est ignoré au lieu de rendre l'indice NaN : les termes de regard
+    n'existent pas pour les groupes PC, dont les indices reposent alors sur la parole et le visage seuls.
+    Une ligne sans aucun terme disponible reste NaN.
+    """
+    if len(terms) == 0:
+        return np.nan
+    arr = np.vstack([np.asarray(t, dtype=float) for t in terms])
+    out = np.nansum(arr, axis=0)
+    out[np.all(np.isnan(arr), axis=0)] = np.nan
+    return out
+
 def _is_vr(df: pd.DataFrame) -> pd.Series:
     if "condition" not in df.columns:
         return pd.Series(True, index=df.index)
@@ -877,7 +892,7 @@ def compute_composites(df: pd.DataFrame, z_by: Optional[List[str]] = None, w: We
     elif "z_gaze_entropy_mean_participants" in df.columns:
         cred_terms.append(w.gaze_entropy_penalty * df["z_gaze_entropy_mean_participants"])
 
-    df["tms_credibility_idx"] = np.nan if len(cred_terms) == 0 else np.sum(np.vstack([t.values for t in cred_terms]), axis=0)
+    df["tms_credibility_idx"] = _sum_available_terms(cred_terms)
 
     coord_terms = []
     if "z_total_turns" in df.columns:
@@ -904,7 +919,7 @@ def compute_composites(df: pd.DataFrame, z_by: Optional[List[str]] = None, w: We
     if "z_sad_sync_jaccard_mean" in df.columns:
         coord_terms.append(w.face_sad_sync_penalty * df["z_sad_sync_jaccard_mean"])
 
-    df["tms_coordination_idx"] = np.nan if len(coord_terms) == 0 else np.sum(np.vstack([t.values for t in coord_terms]), axis=0)
+    df["tms_coordination_idx"] = _sum_available_terms(coord_terms)
 
     spec_terms = []
     if "z_mean_turn_s" in df.columns:
@@ -917,7 +932,7 @@ def compute_composites(df: pd.DataFrame, z_by: Optional[List[str]] = None, w: We
     if "z_speech_balance_cv" in df.columns:
         spec_terms.append(w.spec_speech_balance_cv * df["z_speech_balance_cv"])
 
-    df["tms_specialization_idx"] = np.nan if len(spec_terms) == 0 else np.sum(np.vstack([t.values for t in spec_terms]), axis=0)
+    df["tms_specialization_idx"] = _sum_available_terms(spec_terms)
 
     aff_terms = []
     for c, sign in [

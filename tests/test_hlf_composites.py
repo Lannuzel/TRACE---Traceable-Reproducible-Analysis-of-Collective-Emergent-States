@@ -36,3 +36,32 @@ def test_specialization_index_includes_participation_entropy():
     legacy = df.rename(columns={"audio_participation_entropy": "participation_entropy"})
     out_legacy = hlf.compute_composites(legacy, w=w)
     np.testing.assert_allclose(out_legacy["tms_specialization_idx"].to_numpy(), expected.to_numpy())
+
+
+def test_composites_defined_for_pc_groups_without_gaze():
+    df = _speech_frame()
+    df["gaze_convergence_ratio"] = [0.30, 0.50, 0.99, 0.99]   # les valeurs PC sont forcées à NaN
+    df["mutual_gaze_ratio"] = [0.10, 0.05, 0.99, 0.99]
+    df["gaze_entropy_dir_mean"] = [0.70, 0.90, 0.99, 0.99]
+    w = hlf.Weights()
+    out = hlf.compute_composites(df, w=w)
+
+    assert out["tms_coordination_idx"].notna().all()
+    assert out["tms_credibility_idx"].notna().all()
+
+    z_turns = zscore_series(df["total_turns"])
+    z_ovl = zscore_series(df["overlap_ratio"])
+    z_mean = zscore_series(df["mean_turn_s"])
+    pc = (df["condition"] == "PC").to_numpy()
+    coord_speech = w.coord_total_turns * z_turns + w.coord_mean_turn_s * z_mean + w.coord_overlap_ratio * z_ovl
+    cred_speech = w.cred_total_turns * z_turns + w.cred_overlap_ratio * z_ovl
+    np.testing.assert_allclose(out["tms_coordination_idx"].to_numpy()[pc], coord_speech.to_numpy()[pc])
+    np.testing.assert_allclose(out["tms_credibility_idx"].to_numpy()[pc], cred_speech.to_numpy()[pc])
+    # Les groupes VR reçoivent en plus leurs termes de regard.
+    assert not np.allclose(out["tms_coordination_idx"].to_numpy()[~pc], coord_speech.to_numpy()[~pc])
+
+
+def test_sum_available_terms_all_missing_is_nan():
+    terms = [pd.Series([1.0, np.nan, np.nan]), pd.Series([2.0, 3.0, np.nan])]
+    np.testing.assert_allclose(hlf._sum_available_terms(terms), [3.0, 3.0, np.nan])
+    assert np.isnan(hlf._sum_available_terms([]))
