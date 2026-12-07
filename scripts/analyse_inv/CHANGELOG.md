@@ -1,5 +1,55 @@
 # CHANGELOG — pipeline analyse_inv
 
+## 2026-12-07 — REV-1 — Corrections de calcul issues de la revue de novembre 2026
+
+Chaque point a son commit et son test (`tests/test_gaze_metrics.py`, `test_hlf_composites.py`,
+`test_speech_metrics.py`, `test_shared_object.py`, `test_temporal.py`). **Toutes les valeurs listées
+« change » sont à recalculer** : les CSV produits avant cette date portent les anciennes valeurs.
+
+### Regard (`gaze/analyze_gaze.py`)
+
+| Colonne | Avant | Après |
+| --- | --- | --- |
+| `pct_dir_valid` | toujours négatif (`~` appliqué après la somme) | proportion 0–1 des échantillons à direction définie |
+| `gaze_convergence_ratio`, `pair_convergence_ratio` | dénominateur = échantillons valides du premier rôle (biais, ratio > 1 possible) | dénominateur = échantillons où au moins une paire est comparable ; NaN si aucun |
+| `mutual_gaze_ratio`, `pair_mutual_gaze_ratio` | dénominateur = échantillons où l'un des deux angles est défini (sous-estimation) | échantillons où les deux angles sont définis ; NaN si aucun |
+| toutes les métriques inter-rôles | rôles comparés sur l'horloge locale brute de chaque casque | chaque rôle recalé sur son propre MARKER (0 = début de tâche) |
+
+- **Axe de temps commun.** `Time` est `Time.time` du casque, compté depuis le lancement de l'application :
+  deux casques lancés à 30 s d'écart étaient comparés avec 30 s de décalage. Chaque rôle est maintenant
+  recalé sur son MARKER, comme le font déjà la parole (bip) et le visage. Si un MARKER manque, aucun
+  recalage partiel n'est fait et un avertissement est émis. `--t0` / `--t1` s'expriment en secondes depuis
+  le MARKER ; `t_start` / `t_end` de `metrics_windows.csv` aussi.
+- **Plus de repli pré-MARKER.** Quand les plages ne se recouvraient pas après le début de tâche, l'analyse
+  repartait du premier échantillon (phase de lobby). Le groupe est maintenant ignoré avec un avertissement.
+- `--corrected-dir`, `--data-dir`, `--out-dir` sont obligatoires (plus de chemin `D:/` par défaut), de même
+  dans `diagnose_eyetracking.py`, `reconstruct_eyetracking.py`, `refine_yaw_eyetracking.py` et pour
+  `--data` de `analyze_inv_structure.py`.
+- Les fonctions d'attention partagée par objet (`detect_fixations_per_participant`,
+  `shared_object_metrics`) sont dans `gaze/shared_object.py` ; le filtre des micro-épisodes est
+  `common.temporal.drop_short_episodes`.
+- Supprimés : `gaze/analyze_gaze_old.py`, `gaze/analyze_gaze_directional_old.py`,
+  `generate_comparison_report.py`, `stable_dir_episodes` et l'option `--stable-dir-min-s` (sans effet).
+
+### Indices de haut niveau (`hlf/compute_high_level_features.py`)
+
+| Colonne | Avant | Après |
+| --- | --- | --- |
+| `tms_specialization_idx` | terme d'entropie de participation (−0,25) omis : la colonne s'appelle `audio_participation_entropy` | terme présent |
+| `tms_credibility_idx`, `tms_coordination_idx` | NaN pour tous les groupes PC dès qu'un CSV regard est chargé | somme des termes disponibles (parole et visage pour les PC) ; NaN seulement si aucun terme |
+| `gaze_convergence_episode_dur_mean_s` et son `log_` | durée **totale** de convergence | durée totale / nombre d'épisodes ; NaN sans épisode |
+
+Les indices TMS des groupes PC et VR ne reposent donc pas sur les mêmes termes (pas de regard en PC) :
+à comparer au sein d'une même modalité.
+
+### Parole (`speech/analyze_audio.py`)
+
+- Un seul VAD (`vad_mask`) pour les segments de parole et la synchronie : la synchronie ignorait le
+  seuil absolu en dBFS. Les colonnes `sync_<rôle>_<rôle>` changent.
+- `speak_sil_ratio_<rôle>` et `turns_to_backchannels_<rôle>` valent NaN quand le dénominateur est nul
+  (auparavant `inf`, et la chaîne `"inf"` qui rendait la colonne textuelle).
+
+---
 ## 2026-05-09 — MOD-11 — Audit homogeneite fallbacks + clarification face_facial_synchrony
 
 **Fichiers modifies :** aucun (audit de confirmation — pas de modification de code)
