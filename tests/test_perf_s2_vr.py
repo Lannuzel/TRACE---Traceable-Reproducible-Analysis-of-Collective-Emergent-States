@@ -1,7 +1,11 @@
 """Consignes du scénario 2 en VR (evaluation_performance_scenario/S2/VR/eval_consignes_s2.py)."""
+from pathlib import Path
+
+import pandas as pd
 import pytest
 
 from evaluation_performance_scenario.S2.VR import eval_consignes_s2 as s2vr
+from evaluation_performance_scenario.S2.VR import performance_eval as perf
 
 
 @pytest.mark.parametrize("name, host, shape", [
@@ -16,3 +20,75 @@ from evaluation_performance_scenario.S2.VR import eval_consignes_s2 as s2vr
 def test_host_and_shape_are_read_from_prefab_names(name, host, shape):
     # Avant : hôte toujours « UNK » (expression à frontières de mot), donc règle R3 toujours vraie.
     assert s2vr.parse_host_shape(name) == (host, shape)
+
+# --- performance_eval.py : lecture des bilans et appariement -------------------------------------------
+
+SOLUTION = Path(perf.__file__).resolve().parents[2] / "corrections" / "VR_S2.csv"
+
+
+def _solution_rows() -> pd.DataFrame:
+    sol = perf._normalize_cols(perf._read_table(str(SOLUTION)))
+    sol.columns = [c.strip() for c in sol.columns]
+    for c in ("position.x", "position.y", "position.z"):
+        sol[c] = perf._to_float_series(sol[c])
+    return sol.dropna(subset=["position.x"]).reset_index(drop=True)
+
+
+def _write_participant(path: Path, rows: pd.DataFrame, fmt: str, decimal: str = ",") -> Path:
+    """Bilan participant reprenant les positions données, au format ancien (libre) ou nouveau (CSV)."""
+    def num(v, digits=3):
+        s = f"{v:.{digits}f}"
+        return s.replace(".", ",") if (fmt == "old" and decimal == ",") else s
+    if fmt == "old":
+        t_end = "1660,5" if decimal == "," else "1660.5"
+        lines = ["Time; ID ; Position", "", "1000;MARKER", "Task Status , Succeed", "",
+                 "time,name,tag, position.x , position.y, position.z, rotation.x ,rotation.y ,rotation.z, rotation.w , scaleX ,scaleY, scaleZ"]
+        for _, r in rows.iterrows():
+            vals = [r["position.x"], r["position.y"], r["position.z"], 0, 0, 0, 1, 0.2, 0.2, 0.2]
+            lines.append(", ".join([t_end, "CylinderMurV2(Clone)", "Untagged"] + [num(v) for v in vals]))
+    else:
+        lines = ["Time;NetTime;Utc;Name;Tag;X;Y;Z;RotX;RotY;RotZ;RotW;ScaleX;ScaleY;ScaleZ",
+                 "1000.0000;1500.000;2026-11-09T10:16:40.000Z;MARKER", "Task Status , Succeed"]
+        for _, r in rows.iterrows():
+            vals = [r["position.x"], r["position.y"], r["position.z"], 0, 0, 0, 1, 0.2, 0.2, 0.2]
+            lines.append(";".join(["1660.5000", "2160.500", "2026-11-09T10:27:40.500Z", "CylinderMurV2(Clone)", "Untagged"]
+                                  + [num(v) for v in vals]))
+    path.write_text("\n".join(lines) + "\nEND", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("fmt, decimal", [("old", ","), ("old", "."), ("new", ".")])
+def test_perfect_placement_is_read_in_every_format(tmp_path: Path, fmt: str, decimal: str):
+    sol = _solution_rows()
+    part = _write_participant(tmp_path / "x_ReservationPositionData.csv", sol, fmt, decimal)
+    report, summary, *_ = perf.compute_performance(str(SOLUTION), str(part))
+    assert summary["n_expected"] == summary["n_placed"] == summary["n_matched"] == len(sol) == 16
+    assert summary["n_within_tolerance"] == 16
+    assert summary["sum_distance_m"] == pytest.approx(0.0, abs=0.02)
+    # Durée de tâche comptée du MARKER (660,5 s), et non depuis le lancement de l'application (1660,5 s).
+    assert summary["duration_s"] == pytest.approx(660.5) and summary["duration_origin"] == "marker"
+    assert summary["task_status"] == "Succeed"
+
+
+def test_matching_is_3d_height_errors_count(tmp_path: Path):
+    sol = _solution_rows()
+    moved = sol.copy()
+    moved["position.y"] = moved["position.y"] + 0.3          # tout est posé 30 cm trop haut
+    part = _write_participant(tmp_path / "x_ReservationPositionData.csv", moved, "new")
+    _, summary_3d, *_ = perf.compute_performance(str(SOLUTION), str(part))
+    _, summary_2d, *_ = perf.compute_performance(str(SOLUTION), str(part), axes=("position.x", "position.z"))
+    assert summary_3d["sum_distance_m"] == pytest.approx(0.3 * 16, abs=0.05)
+    assert summary_3d["n_within_tolerance"] == 0
+    assert summary_2d["sum_distance_m"] == pytest.approx(0.0, abs=0.02)   # l'ancien appariement en plan ne voyait rien
+
+
+def test_unreadable_bilan_is_an_error_and_empty_bilan_is_zero_placement(tmp_path: Path):
+    empty = tmp_path / "e_ReservationPositionData.csv"
+    empty.write_text("Time; ID ; Position\n\n1000;MARKER\nTask Status , TimeOut\n\nEND", encoding="utf-8")
+    _, summary, *_ = perf.compute_performance(str(SOLUTION), str(empty))
+    assert summary["n_placed"] == 0 and summary["n_matched"] == 0 and summary["task_status"] == "TimeOut"
+
+    bad = tmp_path / "b_ReservationPositionData.csv"
+    bad.write_text("Time; ID ; Position\n1000;MARKER\n1660 Cylinder 5 2 3\nEND", encoding="utf-8")
+    with pytest.raises(ValueError, match="illisibles"):
+        perf.compute_performance(str(SOLUTION), str(bad))

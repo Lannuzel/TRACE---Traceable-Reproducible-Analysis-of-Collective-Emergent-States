@@ -5,19 +5,19 @@ VR Performance evaluation for object placement (participant vs solution) - S2
 
 Adapted from performance_eval.py (PC/Revit) to VR logs:
 - Reads VR correction/solution file (e.g., VR_S2.csv) with ';' separator and comma decimals.
-- Reads VR participant ReservationPositionData.csv:
-    * top marker rows + a "time,name, position.x ..." header line
-    * data lines where BOTH delimiter and decimals are commas (e.g., "2270,851, CylinderMurV2(Clone), 5,10, ...")
-  -> parsed robustly via regex capturing numbers like -?\d+,\d+.
+- Reads VR participant *_ReservationPositionData.csv through common.unity_bilan (old freeform files with
+  comma or point decimals, and the ';' CSV written by the application since late 2026).
 
 Metrics:
 - n_expected, n_placed, count_diff, abs_count_diff
-- sum_distance_m over matched pairs
-- duration_s = max timestamp found (parsed freeform preferred)
+- n_matched (assigned pairs), n_within_tolerance (assigned pairs closer than --tolerance)
+- sum_distance_m over matched pairs, in 3D by default (the solution has reservations stacked in height)
+- duration_s = MARKER to final snapshot (duration_origin = "marker"); last timestamp since application
+  start only when the MARKER is missing (duration_origin = "app_start")
 - within_tolerance per matched pair
 
 CLI example:
-python performance_eval_vr.py --solution VR_S2.csv --participant "D:/.../*_ReservationPositionData.csv" --axes "position.x,position.z" --tolerance 0.25 --plot overlay.png
+python performance_eval.py --solution VR_S2.csv --participant "<DATA>/.../*_ReservationPositionData.csv" --tolerance 0.25 --plot overlay.png
 """
 
 from __future__ import annotations
@@ -30,6 +30,12 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # scripts/
+from common.unity_bilan import KIND_RESERVATION, read_unity_bilan  # noqa: E402
 
 
 # ------------------------------ IO helpers ------------------------------
@@ -123,90 +129,18 @@ def _to_float_series(x: pd.Series) -> pd.Series:
 
 
 # ------------------------------ Parsing ------------------------------
-_NUM_COMMA = re.compile(r"-?\d+,\d+")
-
-def _parse_vr_freeform_line(line: str) -> Optional[dict]:
-    """
-    Parse a VR freeform line such as:
-    "2270,851, CylinderMurV2(Clone), 5,10, 2,83, 3,81, -0,50, 0,50, 0,50, 0,50, 0,32, 0,20, 0,32"
-    Strategy:
-      - capture first number like \d+,\d+ as time
-      - capture name until next comma
-      - capture subsequent comma-decimal numbers as floats (expect at least 10 values: pos(3)+rot(4)+scale(3))
-    """
-    s = line.strip()
-    if not s:
-        return None
-
-    m_time = _NUM_COMMA.match(s)
-    if not m_time:
-        return None
-
-    t_str = m_time.group(0)
-    rest = s[m_time.end():].lstrip(" ,")
-
-    # name = until next comma
-    m_name = re.match(r"([^,]+)", rest)
-    if not m_name:
-        return None
-    name = m_name.group(1).strip()
-    rest2 = rest[m_name.end():]
-
-    nums = _NUM_COMMA.findall(rest2)
-    if len(nums) < 3:
-        return None
-
-    vals = [float(n.replace(",", ".")) for n in nums]
-
-    out = {
-        "time": float(t_str.replace(",", ".")),
-        "name": name,
-        "position.x": vals[0] if len(vals) > 0 else np.nan,
-        "position.y": vals[1] if len(vals) > 1 else np.nan,
-        "position.z": vals[2] if len(vals) > 2 else np.nan,
-    }
-    # optional: keep rot/scale if present
-    if len(vals) >= 7:
-        out.update({
-            "rotation.x": vals[3],
-            "rotation.y": vals[4],
-            "rotation.z": vals[5],
-            "rotation.w": vals[6],
-        })
-    if len(vals) >= 10:
-        out.update({
-            "scaleX": vals[7],
-            "scaleY": vals[8],
-            "scaleZ": vals[9],
-        })
-    return out
+_BILAN_TO_VR = {"Time": "time", "Name": "name", "Tag": "tag", "X": "position.x", "Y": "position.y", "Z": "position.z",
+                "RotX": "rotation.x", "RotY": "rotation.y", "RotZ": "rotation.z", "RotW": "rotation.w",
+                "ScaleX": "scaleX", "ScaleY": "scaleY", "ScaleZ": "scaleZ"}
 
 
-def parse_vr_freeform_positions(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Extract final (last timestamp) object positions from a VR participant file.
-
-    Works even if df is a weird 3-column ';' file with data embedded in a single cell.
-    """
-    records = []
-
-    for _, row in df.iterrows():
-        # concatenate non-NA cells to rebuild the full line
-        parts = [str(v) for v in row.values if pd.notna(v)]
-        if not parts:
-            continue
-        line = " ".join(parts)
-        rec = _parse_vr_freeform_line(line)
-        if rec is not None:
-            records.append(rec)
-
-    if not records:
-        return pd.DataFrame(columns=["time", "name", "position.x", "position.y", "position.z"])
-
-    df_rec = pd.DataFrame.from_records(records)
-    tmax = df_rec["time"].max()
-    return df_rec[df_rec["time"] == tmax].reset_index(drop=True)
-
+def bilan_to_vr_frame(bilan) -> pd.DataFrame:
+    """État final d'un bilan de réservations, avec les noms de colonnes de la solution VR_S2.csv."""
+    df = bilan.final.rename(columns=_BILAN_TO_VR)
+    for col in ("time", "name", "position.x", "position.y", "position.z"):
+        if col not in df.columns:
+            df[col] = pd.Series(dtype=object if col == "name" else float)
+    return df
 
 def extract_duration_seconds(df_structured: pd.DataFrame, df_freeform: Optional[pd.DataFrame]) -> Optional[float]:
     # Prefer parsed freeform timestamps (they represent the real task time)
@@ -269,10 +203,15 @@ def compute_performance(
     solution_path: str,
     participant_path_or_glob: str,
     tolerance_m: float = 0.25,
-    axes: Tuple[str, str] = ("position.x", "position.z"),
+    axes: Tuple[str, ...] = ("position.x", "position.y", "position.z"),
     pick: str = "newest",
     assignment: str = "hungarian",
 ):
+    """
+    axes : 2 ou 3 colonnes de position. Trois par défaut : la solution contient des réservations
+    superposées en hauteur, qu'un appariement en plan (x, z) confond.
+    """
+    axes = tuple(axes)
     part_path = _resolve_path_or_glob(participant_path_or_glob, pick=pick)
 
     # Solution
@@ -291,11 +230,11 @@ def compute_performance(
     else:
         sol["solution_id"] = (np.arange(1, len(sol) + 1)).astype(str)
 
-    sol_points = sol[[axes[0], axes[1], "solution_id"]].copy()
-    sol_points[axes[0]] = _to_float_series(sol_points[axes[0]])
-    sol_points[axes[1]] = _to_float_series(sol_points[axes[1]])
+    sol_points = sol[[*axes, "solution_id"]].copy()
+    for a in axes:
+        sol_points[a] = _to_float_series(sol_points[a])
 
-    sol_points = sol_points.dropna(subset=[axes[0], axes[1]]).reset_index(drop=True)
+    sol_points = sol_points.dropna(subset=list(axes)).reset_index(drop=True)
 
     # Participant
     par_raw = _read_table(part_path)
@@ -304,32 +243,30 @@ def compute_performance(
 
     used_freeform = False
     parsed_freeform = None
+    bilan = None
 
     if set(axes).issubset(par.columns):
         # already structured
         par_points = par[list(axes)].copy()
         name_col = [c for c in par.columns if c.lower() in ("name", "object", "prefab", "id", "label")]
         par_points["name"] = par[name_col[0]].astype(str).str.strip() if name_col else ""
-        par_points[axes[0]] = _to_float_series(par_points[axes[0]])
-        par_points[axes[1]] = _to_float_series(par_points[axes[1]])
-        par_points = par_points.dropna(subset=[axes[0], axes[1]]).reset_index(drop=True)
+        for a in axes:
+            par_points[a] = _to_float_series(par_points[a])
+        par_points = par_points.dropna(subset=list(axes)).reset_index(drop=True)
     else:
-        # VR ReservationPositionData freeform
-        parsed_freeform = parse_vr_freeform_positions(par)
-
-        if parsed_freeform.empty:
-            # Cas valide : aucun objet placé après le header/MARKER -> on considère 0 placements
-            par_points = pd.DataFrame(columns=[axes[0], axes[1], "name"])
-            used_freeform = True
-        else:
-            par_points = parsed_freeform[[axes[0], axes[1], "name"]].copy()
-            used_freeform = True
+        # Bilan de l'application (*_ReservationPositionData.csv), ancien format libre ou nouveau CSV,
+        # décimales point ou virgule. Un fichier illisible lève une erreur ; un bilan sans objet
+        # (rien de placé) donne 0 placement.
+        bilan = read_unity_bilan(part_path, kind=KIND_RESERVATION)
+        parsed_freeform = bilan_to_vr_frame(bilan)
+        par_points = parsed_freeform[[*axes, "name"]].copy()
+        used_freeform = True
 
     par_points["participant_id"] = (np.arange(1, len(par_points) + 1)).astype(str)
 
     # Assignment
-    S = sol_points[[axes[0], axes[1]]].to_numpy(float)
-    P = par_points[[axes[0], axes[1]]].to_numpy(float)
+    S = sol_points[list(axes)].to_numpy(float)
+    P = par_points[list(axes)].to_numpy(float)
 
     if assignment == "hungarian":
         matches = hungarian_assignment(S, P)
@@ -344,12 +281,10 @@ def compute_performance(
         rows.append(
             {
                 "solution_id": sp["solution_id"],
-                "solution_x": float(sp[axes[0]]),
-                "solution_z": float(sp[axes[1]]),
+                **{f"solution_{a.split('.')[-1]}": float(sp[a]) for a in axes},
                 "participant_id": pp["participant_id"],
                 "participant_name": str(pp.get("name", "")),
-                "participant_x": float(pp[axes[0]]),
-                "participant_z": float(pp[axes[1]]),
+                **{f"participant_{a.split('.')[-1]}": float(pp[a]) for a in axes},
                 "distance_m": float(dist),
                 "within_tolerance": bool(dist <= tolerance_m),
             }
@@ -362,7 +297,13 @@ def compute_performance(
     count_diff = n_placed - n_expected
     abs_count_diff = abs(count_diff)
     sum_distance_m = float(report["distance_m"].sum()) if not report.empty else 0.0
-    duration_s = extract_duration_seconds(par, parsed_freeform if used_freeform else None)
+    # Durée de tâche : du MARKER au relevé final. Sans MARKER, repli sur le dernier temps écrit, qui
+    # compte depuis le lancement de l'application (signalé par duration_origin).
+    if bilan is not None and bilan.duration_s is not None:
+        duration_s, duration_origin = bilan.duration_s, "marker"
+    else:
+        duration_s = extract_duration_seconds(par, parsed_freeform if used_freeform else None)
+        duration_origin = "app_start" if duration_s is not None else None
 
     summary = {
         "solution_file": os.path.abspath(solution_path),
@@ -373,8 +314,11 @@ def compute_performance(
         "abs_count_diff": abs_count_diff,
         "sum_distance_m": sum_distance_m,
         "duration_s": duration_s,
+        "duration_origin": duration_origin,
+        "task_status": bilan.task_status if bilan is not None else None,
         "tolerance_m": tolerance_m,
         "n_matched": int(len(report)),
+        "n_within_tolerance": int(report["within_tolerance"].sum()) if not report.empty else 0,
         "n_missing": int(max(n_expected - len(report), 0)),
         "n_extra": int(max(n_placed - len(report), 0)),
         "assignment": "hungarian" if assignment == "hungarian" else "greedy",
@@ -460,7 +404,8 @@ def main():
     ap.add_argument("--solution", required=True, help="VR solution/correction CSV (e.g., VR_S2.csv)")
     ap.add_argument("--participant", required=True, help="Participant file path OR glob (e.g., .../*_ReservationPositionData.csv)")
     ap.add_argument("--tolerance", type=float, default=0.25, help="Tolerance in meters")
-    ap.add_argument("--axes", default="position.x,position.z", help="Comma-separated axes (default: position.x,position.z)")
+    ap.add_argument("--axes", default="position.x,position.y,position.z",
+                    help="Comma-separated axes, 2 or 3 (default: position.x,position.y,position.z)")
     ap.add_argument("--pick", default="newest", choices=["newest", "first"], help="When glob matches many files, which to pick")
     ap.add_argument("--assignment", default="hungarian", choices=["hungarian", "greedy"], help="Assignment strategy")
     ap.add_argument("--out_csv", default="performance_per_object.csv", help="Per-object CSV output")
@@ -470,8 +415,9 @@ def main():
     args = ap.parse_args()
 
     axes = tuple([a.strip() for a in args.axes.split(",") if a.strip()])
-    if len(axes) != 2:
-        raise ValueError("axes must contain exactly 2 columns, e.g. 'position.x,position.z'")
+    if len(axes) not in (2, 3):
+        raise ValueError("axes must contain 2 or 3 columns, e.g. 'position.x,position.y,position.z'")
+    plot_axes = (axes[0], axes[-1])   # vue en plan
 
     report, summary, par_points, sol_points, matches = compute_performance(
         args.solution,
@@ -491,7 +437,7 @@ def main():
             sol_points,
             par_points,
             matches,
-            axes=axes,  # type: ignore[arg-type]
+            axes=plot_axes,
             out_path=args.plot,
             tolerance=args.tolerance,
             metrics=summary,

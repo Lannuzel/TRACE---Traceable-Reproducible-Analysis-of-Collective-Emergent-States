@@ -25,7 +25,7 @@ $SolutionS2 = "D:\Analyse_donnee\Longitudinale\scripts\evaluation_performance_sc
 
 # Paramètres (VR)
 $Tolerance  = 0.25
-$Axes       = "position.x,position.z"
+$Axes       = "position.x,position.y,position.z"
 
 if (-not (Test-Path $SolutionS2)) {
     Write-Error "Solution S2 introuvable: $SolutionS2"
