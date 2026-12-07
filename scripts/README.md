@@ -51,7 +51,6 @@ scripts/
 │
 ├── evaluation_performance_scenario/
 │   ├── score_groupes.py              # Aggregates Score_perf_tsk across all groups/conditions
-│   ├── score_v2.py                   # Score aggregation variant
 │   ├── S1/                           # Scenario 1 evaluators
 │   │   ├── performance_eval_unified.py
 │   │   ├── PC/eval_consignes_align.py

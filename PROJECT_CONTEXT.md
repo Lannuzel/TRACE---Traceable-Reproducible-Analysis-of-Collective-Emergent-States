@@ -434,7 +434,6 @@ Non documentés dans `PROJECT_DOCUMENTATION.md` mais présents :
 - `scripts/analyse_performance/cronbach_alpha_performance.py`
 - `scripts/analyse_performance/multiple_regression_perf.py`
 - `scripts/utilitaires/build_inv_variable_inventory.py`
-- `scripts/evaluation_performance_scenario/score_v2.py` (vide)
 
 ### Module visualisation_sociale — Limitations
 
