@@ -40,7 +40,6 @@ Usage :
 Paramètres clés :
     --convergence-angle-deg  20.0   Seuil pour "regardent dans la même direction"
     --mutual-gaze-angle-deg  30.0   Seuil pour "regarde vers la tête de l'autre"
-    --stable-dir-min-s       0.15   Durée minimale d'un épisode de direction stable
     --win                    30.0   Fenêtre glissante (s)
     --step                   30.0   Pas de la fenêtre (s)
     --fs-grid                20.0   Fréquence de la grille de temps (Hz)
@@ -50,7 +49,7 @@ import argparse
 import itertools
 import sys
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -66,7 +65,6 @@ from common.stats import shannon_entropy_bits
 # ---------------------------------------------------------------------------
 CONVERGENCE_ANGLE_DEG_DEFAULT = 20.0   # seuil convergence directionnelle
 MUTUAL_GAZE_ANGLE_DEG_DEFAULT = 30.0   # seuil regard vers tête de l'autre
-STABLE_DIR_MIN_S_DEFAULT      = 0.15   # durée min épisode de direction stable
 N_AZIMUTH_BINS                = 16     # bins pour l'entropie directionnelle (360°/16 = 22.5°)
 INTERP_MAX_GAP_S              = 1.0    # gap max pour interpoler TrueOrigin (sinon NaN)
 
@@ -377,47 +375,6 @@ def directional_entropy(dir_grid: np.ndarray, n_bins: int = N_AZIMUTH_BINS) -> f
     return float(shannon_entropy_bits(counts.astype(float), normalize=True))
 
 
-def stable_dir_episodes(dir_grid: np.ndarray, fs: float, min_dur_s: float,
-                        angle_threshold_deg: float = 10.0) -> pd.DataFrame:
-    """
-    Détecte les épisodes où la direction reste stable (variation angulaire < threshold sur
-    une fenêtre glissante de min_dur_s). Retourne DataFrame avec onset/offset.
-    """
-    N = dir_grid.shape[0]
-    k = max(1, int(min_dur_s * fs))
-    stable = np.zeros(N, dtype=bool)
-
-    for i in range(N - k + 1):
-        window = dir_grid[i:i + k]
-        valid = ~np.any(np.isnan(window), axis=1)
-        if valid.sum() < max(2, k // 2):
-            continue
-        w_v = window[valid]
-        # angle max entre la direction moyenne et chaque frame
-        mean_dir = w_v.mean(axis=0)
-        norm = np.linalg.norm(mean_dir)
-        if norm < 1e-9:
-            continue
-        mean_dir /= norm
-        dots = np.einsum("ij,j->i", w_v, mean_dir).clip(-1, 1)
-        max_angle = np.degrees(np.arccos(dots)).max()
-        if max_angle <= angle_threshold_deg:
-            stable[i:i + k] = True
-
-    n, tot, mean = episodes_from_bool(stable, fs)
-    if n == 0:
-        return pd.DataFrame(columns=["onset", "offset", "duration_s"])
-
-    edges = np.diff(np.concatenate(([False], stable, [False])).astype(np.int8))
-    on_ix  = np.where(edges ==  1)[0]
-    off_ix = np.where(edges == -1)[0]
-    dt = 1.0 / fs
-    rows = [{"onset": on_ix[i] * dt, "offset": off_ix[i] * dt,
-             "duration_s": (off_ix[i] - on_ix[i]) * dt}
-            for i in range(len(on_ix))]
-    return pd.DataFrame(rows)
-
-
 def align_roles_on_marker(role_dfs: dict[str, pd.DataFrame],
                           marker_times: dict[str, float]) -> tuple[dict[str, pd.DataFrame], bool]:
     """
@@ -685,7 +642,6 @@ def main():
     parser.add_argument("--t1", type=float, default=None, help="Fin (s depuis le MARKER ; defaut fin de la plage commune)")
     parser.add_argument("--convergence-angle-deg", type=float, default=CONVERGENCE_ANGLE_DEG_DEFAULT)
     parser.add_argument("--mutual-gaze-angle-deg", type=float, default=MUTUAL_GAZE_ANGLE_DEG_DEFAULT)
-    parser.add_argument("--stable-dir-min-s", type=float, default=STABLE_DIR_MIN_S_DEFAULT)
     parser.add_argument("--overlap-ms", type=float, default=100.0)
     args = parser.parse_args()
 
