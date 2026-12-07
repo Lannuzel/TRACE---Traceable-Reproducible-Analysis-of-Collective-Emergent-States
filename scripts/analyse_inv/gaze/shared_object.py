@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from common.temporal import episodes_from_bool
+from common.temporal import drop_short_episodes, episodes_from_bool
 
 def detect_fixations_per_participant(gaze_df: pd.DataFrame, min_fix: float = 0.2) -> pd.DataFrame:
     """Détecte les fixations par participant à partir d'un DataFrame objet (ObjectHit)."""
@@ -73,21 +73,8 @@ def shared_object_metrics(
     for arr in per_obj_counts.values():
         sameobj |= (arr >= min_participants)
 
+    sameobj = drop_short_episodes(sameobj, fs_grid, overlap_min_s)
     n, tot, mean = episodes_from_bool(sameobj, fs_grid)
-
-    if n > 0 and overlap_min_s > 0:
-        edges = np.diff(np.concatenate(([False], sameobj, [False])).astype(np.int8))
-        on_ix = np.where(edges == 1)[0]
-        off_ix = np.where(edges == -1)[0]
-        durs = (off_ix - on_ix) / fs_grid
-        keep = durs >= overlap_min_s
-        if not np.all(keep):
-            sameobj2 = np.zeros_like(sameobj)
-            for a, b, k in zip(on_ix, off_ix, keep):
-                if k:
-                    sameobj2[a:b] = True
-            sameobj = sameobj2
-            n, tot, mean = episodes_from_bool(sameobj, fs_grid)
 
     shared_ratio = float(np.mean(sameobj)) if grid.size else np.nan
 

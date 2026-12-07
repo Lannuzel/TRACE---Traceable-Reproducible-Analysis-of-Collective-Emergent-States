@@ -56,7 +56,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from common.metadata import upsert_meta_cols
-from common.temporal import sliding_windows, episodes_from_bool
+from common.temporal import sliding_windows, episodes_from_bool, drop_short_episodes
 from common.stats import shannon_entropy_bits
 
 
@@ -258,21 +258,8 @@ def convergence_metrics(
         if pair_conv.any():
             angles_in_conv.extend(angle[pair_conv & ~np.isnan(angle)].tolist())
 
-    # Filtre micro-épisodes
+    converge = drop_short_episodes(converge, fs, overlap_min_s)   # filtre micro-épisodes
     n, tot, mean = episodes_from_bool(converge, fs)
-    if n > 0 and overlap_min_s > 0:
-        edges = np.diff(np.concatenate(([False], converge, [False])).astype(np.int8))
-        on_ix = np.where(edges == 1)[0]
-        off_ix = np.where(edges == -1)[0]
-        durs = (off_ix - on_ix) / fs
-        keep = durs >= overlap_min_s
-        if not np.all(keep):
-            conv2 = np.zeros_like(converge)
-            for a, b, k in zip(on_ix, off_ix, keep):
-                if k:
-                    conv2[a:b] = True
-            converge = conv2
-            n, tot, mean = episodes_from_bool(converge, fs)
 
     # Dénominateur : échantillons où la convergence est évaluable (au moins une paire comparable),
     # et non les échantillons valides du seul premier rôle (ratio biaisé, pouvant dépasser 1).
@@ -318,20 +305,7 @@ def mutual_gaze_directional(
         m21[np.isnan(angle_21)] = False
         mutual = m12 & m21
 
-        # Filtre micro-épisodes
-        n, tot, _ = episodes_from_bool(mutual, fs)
-        if n > 0 and overlap_min_s > 0:
-            edges = np.diff(np.concatenate(([False], mutual, [False])).astype(np.int8))
-            on_ix = np.where(edges == 1)[0]
-            off_ix = np.where(edges == -1)[0]
-            durs = (off_ix - on_ix) / fs
-            keep = durs >= overlap_min_s
-            if not np.all(keep):
-                mut2 = np.zeros_like(mutual)
-                for a, b, k in zip(on_ix, off_ix, keep):
-                    if k:
-                        mut2[a:b] = True
-                mutual = mut2
+        mutual = drop_short_episodes(mutual, fs, overlap_min_s)   # filtre micro-épisodes
 
         any_mutual |= mutual
         # Le regard mutuel n'est évaluable que si les deux angles sont définis (et non l'un des deux).

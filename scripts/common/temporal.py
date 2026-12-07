@@ -39,6 +39,27 @@ def episodes_from_bool(mask: np.ndarray, fs: float) -> Tuple[int, float, float]:
     return n, tot, mean
 
 
+def drop_short_episodes(mask: np.ndarray, fs: float, min_dur_s: float) -> np.ndarray:
+    """
+    Remove contiguous True episodes shorter than *min_dur_s* from a boolean array sampled at *fs* Hz.
+
+    Returns a new array; the input is left untouched. With min_dur_s <= 0 the mask is returned as is.
+    """
+    mask = np.asarray(mask, dtype=bool)
+    if min_dur_s <= 0 or mask.size == 0 or not np.any(mask):
+        return mask
+    edges = np.diff(np.concatenate(([False], mask, [False])).astype(np.int8))
+    on_ix = np.where(edges == 1)[0]
+    off_ix = np.where(edges == -1)[0]
+    keep = (off_ix - on_ix) / fs >= min_dur_s
+    if np.all(keep):
+        return mask
+    out = np.zeros_like(mask)
+    for a, b, k in zip(on_ix, off_ix, keep):
+        if k:
+            out[a:b] = True
+    return out
+
 def segment_duration(segs: List[Tuple[float, float]]) -> float:
     """Total duration of a list of (start, end) segments."""
     return sum(e - s for s, e in segs)
