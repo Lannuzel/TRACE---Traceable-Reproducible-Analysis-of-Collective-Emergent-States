@@ -144,13 +144,71 @@ def write_wav(path: Path, *, duration_s: float = 120.0, beep_t: float = 60.0, sr
     return path
 
 
-def write_chair_bilan(path: Path, *, decimal: str = ",", marker_t: float = 100.0, t_end: float = 160.0) -> Path:
-    rows = ["Time; ID ; Position", f"{marker_t:.3f};MARKER", "Task Status , Succeed"]
-    for i, (x, z) in enumerate([(3.37, 2.42), (1.54, 0.95), (-0.33, -0.50)]):
-        rows.append(f"{_fmt(t_end, decimal, 3)}, Chair{i}(Clone), {_fmt(x, decimal, 3)}, {_fmt(0.0, decimal, 3)}, {_fmt(z, decimal, 3)}")
+CHAIRS = [("Chair0(Clone)", 3.37, 0.0, 2.42, 90.0), ("Chair1(Clone)", 1.54, 0.0, 0.95, 0.0),
+          ("TablePref(Clone)", -0.33, 0.0, -0.5, 180.0)]
+RESERVATIONS = [("CylinderMurV2(Clone)", "Untagged", (5.1, 2.83, 3.81), (-0.5, 0.5, 0.5, 0.5), (0.32, 0.2, 0.32)),
+                ("SquareHoleFloorV2(Clone)", "Untagged", (-1.25, 0.0, 7.4), (0.0, 0.0, 0.0, 1.0), (0.4, 0.2, 0.6))]
+EQUIPMENTS = [("Radiateur1(Clone)", "Radiateur", (1.0, 0.5, 3.0), 0.0), ("Bouche2(Clone)", "Bouche", (-2.5, 2.4, 1.25), 0.75)]
+
+
+def _unity_time(t: float, decimal: str) -> str:
+    """`Time.time + ", "` : float.ToString() dans la langue du casque, sans zéros de fin."""
+    return repr(float(t)).replace(".", decimal) if decimal == "," else repr(float(t))
+
+
+def write_chair_bilan(path: Path, *, decimal: str = ",", marker_t: float = 100.0, t_end: float = 160.5,
+                      status: str = "Succeed") -> Path:
+    """Bilan XP1, ancien format (ChairPositionDataLogger avant le passage au CSV)."""
+    rows = ["Time; ID ; Position", "", f"{marker_t};MARKER", f"Task Status , {status}", "",
+            "time, name, position.x, position.y, position.z, rotation.y"]
+    for name, x, y, z, rot in CHAIRS:
+        rows.append(", ".join([_unity_time(t_end, decimal), name, _fmt(x, decimal, 3), _fmt(y, decimal, 3),
+                               _fmt(z, decimal, 3), _fmt(rot, decimal, 1)]))
     path.write_text("\n".join(rows) + "\nEND", encoding="utf-8")
     return path
 
+
+def write_reservation_bilan(path: Path, *, decimal: str = ",", marker_t: float = 100.0, t_end: float = 160.5,
+                            status: str = "Succeed", with_tag: bool = True) -> Path:
+    """Bilan XP2, ancien format ; with_tag=False reproduit les fichiers d'avant l'ajout du tag."""
+    rows = ["Time; ID ; Position", "", f"{marker_t};MARKER", f"Task Status , {status}", "",
+            "time,name,tag, position.x , position.y, position.z, rotation.x ,rotation.y ,rotation.z, rotation.w , scaleX ,scaleY, scaleZ"]
+    for name, tag, pos, rot, scale in RESERVATIONS:
+        fields = [_unity_time(t_end, decimal), name] + ([tag] if with_tag else [])
+        fields += [_fmt(v, decimal, 3) for v in (*pos, *rot, *scale)]
+        rows.append(", ".join(fields))
+    path.write_text("\n".join(rows) + "\nEND", encoding="utf-8")
+    return path
+
+
+def write_calepinage_bilan(path: Path, *, decimal: str = ",", marker_t: float = 100.0, t_end: float = 160.5,
+                           status: str = "Succeed") -> Path:
+    """Bilan XP3, ancien format : `t; nom; type; (x, y, z);  taux` (Vector3.ToString())."""
+    rows = ["Time; ID ; Position", "", f"{marker_t};MARKER", f"Task Status , {status}", ""]
+    for name, kind, pos, taux in EQUIPMENTS:
+        vec = "(" + ", ".join(_fmt(v, decimal, 2) for v in pos) + ")"
+        rows.append(f"{_unity_time(t_end, decimal)}; {name}; {kind}; {vec};  {_unity_time(taux, decimal)}")
+    path.write_text("\n".join(rows) + "\nEND", encoding="utf-8")
+    return path
+
+
+def write_bilan_csv(path: Path, kind: str, *, marker_t: float = 100.0, t_end: float = 160.5,
+                    net_offset: float = 500.0, status: str = "Succeed") -> Path:
+    """Bilan au nouveau format : vrai CSV `;`, colonnes de temps communes, culture invariante."""
+    stamp_end = _stamp(t_end, t_end + net_offset, "current")
+    if kind == "chair":
+        rows = ["Time;NetTime;Utc;Name;X;Y;Z;RotY"]
+        body = [";".join([stamp_end, n, f"{x:.3f}", f"{y:.3f}", f"{z:.3f}", f"{r:.1f}"]) for n, x, y, z, r in CHAIRS]
+    elif kind == "reservation":
+        rows = ["Time;NetTime;Utc;Name;Tag;X;Y;Z;RotX;RotY;RotZ;RotW;ScaleX;ScaleY;ScaleZ"]
+        body = [";".join([stamp_end, n, tag] + [f"{v:.3f}" for v in (*pos, *rot, *scale)])
+                for n, tag, pos, rot, scale in RESERVATIONS]
+    else:
+        rows = ["Time;NetTime;Utc;Name;Type;X;Y;Z;TauxBrassage"]
+        body = [";".join([stamp_end, n, typ] + [f"{v:.3f}" for v in (*pos, taux)]) for n, typ, pos, taux in EQUIPMENTS]
+    rows += [_stamp(marker_t, marker_t + net_offset, "current") + ";MARKER", f"Task Status , {status}"] + body
+    path.write_text("\n".join(rows) + "\nEND", encoding="utf-8")
+    return path
 
 def write_session_json(path: Path, *, role: str, scene: str, session: str = "Session_test",
                        marker_t: float = 100.0, files: Optional[List[Path]] = None, device: str = "Quest Pro") -> Path:
