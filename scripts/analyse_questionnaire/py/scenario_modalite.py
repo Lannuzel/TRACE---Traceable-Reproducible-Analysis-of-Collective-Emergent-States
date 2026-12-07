@@ -60,8 +60,13 @@ def _build_long(df_raw: pd.DataFrame) -> pd.DataFrame:
     meta["row_id"] = range(len(df_raw))
 
     # Participant
-    id_col = [c for c in df_raw.columns if "ID de la réponse" in str(c)]
-    meta["Participant"] = df_raw[id_col[0]].astype(str) if id_col else df_raw.index.astype(str)
+    # `read_survey` a déjà renommé « ID de la réponse » en « Participant » : sans ce premier cas,
+    # l'identifiant devenait le rang de la ligne dans le fichier.
+    id_col = [c for c in df_raw.columns if str(c) == "Participant" or "ID de la réponse" in str(c)]
+    if id_col:
+        meta["Participant"] = df_raw[id_col[0]].astype(str).to_numpy()
+    else:
+        meta["Participant"] = df_raw.index.astype(str)
 
     for std_name, real_col in meta_map.items():
         if real_col is not None:
