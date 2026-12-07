@@ -131,7 +131,8 @@ def _compute_scores(long: pd.DataFrame) -> pd.DataFrame:
     """Score moyen par participant × scénario × modalité × dimension."""
     grp = ["Participant", "Groupe", "Session", "Scenario", "Modalite", "Role", "dimension"]
     scores = (
-        long.groupby([c for c in grp if c in long.columns])
+        # dropna=False : un rôle (ou une autre métadonnée) absent ne doit pas faire disparaître la ligne
+        long.groupby([c for c in grp if c in long.columns], dropna=False)
         .agg(n_items=("item_col", "nunique"), score=("reponse_num", "mean"))
         .reset_index()
     )
