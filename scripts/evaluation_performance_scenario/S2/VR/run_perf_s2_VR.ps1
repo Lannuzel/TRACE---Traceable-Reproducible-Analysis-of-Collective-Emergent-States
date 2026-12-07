@@ -110,7 +110,7 @@ foreach ($g in $GroupDirs) {
                 --assignment hungarian `
                 --out_csv $OutPerfCSV `
                 --out_json $OutPerfJSON `
-                --plot $OutOverlayPerf `
+                --plot $OutOverlayPerf
         } catch {
             Write-Warning ("Perf failed for {0}/{1}: {2}" -f $GroupName, $role, $_.Exception.Message)
         }
