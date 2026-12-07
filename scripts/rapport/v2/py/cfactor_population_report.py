@@ -561,6 +561,18 @@ def _build_group_familiarity(profile: pd.DataFrame) -> pd.DataFrame:
     return group_df
 
 
+def _vr_rows_first(perf: pd.DataFrame) -> pd.DataFrame:
+    """Lignes de performance VR seules quand la modalité est connue.
+
+    L'analyse de familiarité ne garde que les groupes VR : dédoublonner par `group_id` avant ce
+    filtre pouvait retenir le score PC d'un groupe qui a aussi une ligne VR.
+    """
+    if "modalite" not in perf.columns:
+        return perf
+    is_vr = perf["modalite"].astype(str).str.strip().str.upper().eq("VR")
+    return perf.loc[is_vr | perf["modalite"].isna()]
+
+
 def _familiarity_analysis(
     fam_group: pd.DataFrame,
     tci_allowed: pd.DataFrame,
@@ -579,7 +591,7 @@ def _familiarity_analysis(
         merge_frames.append(tci_allowed[keep_tci].drop_duplicates(subset=["group_id"]))
     keep_perf = [c for c in ["group_id", "Score_perf_tsk", "modalite", "scenario"] if c in perf.columns]
     if keep_perf:
-        merge_frames.append(perf[keep_perf].drop_duplicates(subset=["group_id"]))
+        merge_frames.append(_vr_rows_first(perf[keep_perf]).drop_duplicates(subset=["group_id"]))
     keep_q = ["group_id"] + [c for c in QUESTIONNAIRE_OUTCOMES if c in q_group.columns]
     if len(keep_q) > 1:
         merge_frames.append(q_group[keep_q].drop_duplicates(subset=["group_id"]))

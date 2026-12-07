@@ -85,7 +85,7 @@ def exclude_invalid_groups(
     """
     Remove rows for excluded groups.
 
-    Default: excludes bim065 (not bim065_2), bim002, bim032, bim075.
+    Default: excludes bim065_2 (not bim065), bim002, bim032, bim075.
     """
     from .constants import EXCLUDED_GROUPS
 
