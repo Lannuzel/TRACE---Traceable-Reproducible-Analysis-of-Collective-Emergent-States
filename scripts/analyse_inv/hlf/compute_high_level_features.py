@@ -813,7 +813,8 @@ def compute_composites(df: pd.DataFrame, z_by: Optional[List[str]] = None, w: We
         "interruptions_rate_per_min",
         "mean_turn_s",
         "pause_ratio",
-        "participation_entropy",
+        "audio_participation_entropy",   # nom produit par compute_audio_features.py
+        "participation_entropy",         # nom d'avant le refactor, accepté s'il est seul présent
         "max_speech_ratio",
         "speech_balance_cv",
         "joy_tri_rate_per_min",
@@ -908,8 +909,9 @@ def compute_composites(df: pd.DataFrame, z_by: Optional[List[str]] = None, w: We
     spec_terms = []
     if "z_mean_turn_s" in df.columns:
         spec_terms.append(w.spec_mean_turn_s * df["z_mean_turn_s"])
-    if "z_participation_entropy" in df.columns:
-        spec_terms.append(w.spec_participation_entropy * df["z_participation_entropy"])
+    entropy_z = next((c for c in ["z_audio_participation_entropy", "z_participation_entropy"] if c in df.columns), None)
+    if entropy_z:
+        spec_terms.append(w.spec_participation_entropy * df[entropy_z])
     if "z_max_speech_ratio" in df.columns:
         spec_terms.append(w.spec_max_speech_ratio * df["z_max_speech_ratio"])
     if "z_speech_balance_cv" in df.columns:
