@@ -290,9 +290,10 @@ def _build_questionnaire_heatmap_rows(
 def build_behavioral_indices_v2(
     *,
     output_dir: Path = OUTPUT_DIR,
+    results_dir: Path | None = None,
 ) -> dict[str, Any]:
     output_dir, figures_dir = ensure_output_dirs(output_dir)
-    base_bundle = load_base_bundle()
+    base_bundle = load_base_bundle(results_dir)
     log = base_bundle["log"]
 
     signs_bundle = run_sign_inversion(base_bundle, output_dir=output_dir, logger=log)

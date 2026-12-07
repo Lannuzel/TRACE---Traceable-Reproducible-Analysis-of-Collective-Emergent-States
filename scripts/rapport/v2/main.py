@@ -6698,11 +6698,14 @@ def build_report(
     behavioral_outputs = None
     behavioral_v2_outputs = None
     if str(modality_filter or "").upper() == "VR":
+        # mêmes entrées que le rapport principal (et non `<dépôt>/results` quel que soit --results-dir)
         behavioral_outputs = generate_behavioral_indices_report(
-            out_dir / "behavioral_indices_vr"
+            out_dir / "behavioral_indices_vr",
+            results_dir=results_dir,
         )
         behavioral_v2_outputs = generate_behavioral_indices_v2_report(
-            out_dir / "behavioral_indices_v2"
+            out_dir / "behavioral_indices_v2",
+            results_dir=results_dir,
         )
 
     print(f"[OK] MD  : {md_path}")

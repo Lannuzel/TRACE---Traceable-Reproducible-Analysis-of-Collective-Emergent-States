@@ -47,11 +47,11 @@ PRIMARY_TARGETS = {
 }
 
 
-def load_base_bundle() -> dict[str, Any]:
+def load_base_bundle(results_dir: Path | None = None) -> dict[str, Any]:
     """
     Recharge le bundle v1 sans ecrire de nouvelles sorties.
     """
-    return build_behavioral_indices_pipeline(write_outputs=False)
+    return build_behavioral_indices_pipeline(write_outputs=False, results_dir=results_dir)
 
 
 def zscore_series(series: pd.Series) -> pd.Series:

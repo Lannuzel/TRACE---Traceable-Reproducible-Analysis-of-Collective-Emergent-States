@@ -814,11 +814,14 @@ def write_pdf_report(bundle: dict[str, Any], markdown_path: Path, output_dir: Pa
     return pdf_path
 
 
-def generate_behavioral_indices_report(output_dir: Path | None = None) -> dict[str, Path]:
+def generate_behavioral_indices_report(
+    output_dir: Path | None = None,
+    results_dir: Path | None = None,
+) -> dict[str, Path]:
     out = output_dir or OUTPUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     bundle = run_all_analyses(
-        build_behavioral_indices_pipeline(output_dir=out, write_outputs=True),
+        build_behavioral_indices_pipeline(output_dir=out, write_outputs=True, results_dir=results_dir),
         output_dir=out,
     )
     markdown_path = write_markdown_report(bundle, out)

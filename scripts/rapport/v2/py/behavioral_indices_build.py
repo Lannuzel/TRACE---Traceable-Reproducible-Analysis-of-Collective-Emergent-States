@@ -131,10 +131,10 @@ def _read_csv(path: Path) -> pd.DataFrame:
     return pd.read_csv(path)
 
 
-def _load_questionnaire_group_scores(log: RunLogger) -> pd.DataFrame:
+def _load_questionnaire_group_scores(log: RunLogger, results_dir: Path) -> pd.DataFrame:
     candidate_paths = [
-        RESULTS_DIR / "questionnaire" / "global" / "pruned" / "scores_dimension_par_participant_pruned.csv",
-        RESULTS_DIR / "questionnaire" / "analyse" / "scores_dimension_par_participant.csv",
+        results_dir / "questionnaire" / "global" / "pruned" / "scores_dimension_par_participant_pruned.csv",
+        results_dir / "questionnaire" / "analyse" / "scores_dimension_par_participant.csv",
     ]
     path = next((p for p in candidate_paths if p.exists()), None)
     if path is None:
@@ -163,8 +163,8 @@ def _load_questionnaire_group_scores(log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def _load_performance(log: RunLogger) -> pd.DataFrame:
-    path = RESULTS_DIR / "performance_task" / "recap_scores_all.csv"
+def _load_performance(log: RunLogger, results_dir: Path) -> pd.DataFrame:
+    path = results_dir / "performance_task" / "recap_scores_all.csv"
     df = _read_csv(path)
     df["group_id"] = df["groupe"].apply(_normalize_group_id)
     df["modalite"] = df["modalite"].apply(_normalize_modality)
@@ -180,8 +180,8 @@ def _load_performance(log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def _load_high_level(log: RunLogger) -> pd.DataFrame:
-    path = RESULTS_DIR / "INV" / "high_level_features.csv"
+def _load_high_level(log: RunLogger, results_dir: Path) -> pd.DataFrame:
+    path = results_dir / "INV" / "high_level_features.csv"
     df = _read_csv(path)
     df["group_id"] = df["group_id"].apply(_normalize_group_id)
     df["modalite"] = df["condition"].apply(_normalize_modality)
@@ -207,8 +207,8 @@ def _load_high_level(log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def _load_audio_features(log: RunLogger) -> pd.DataFrame:
-    path = RESULTS_DIR / "INV" / "audio_features.csv"
+def _load_audio_features(log: RunLogger, results_dir: Path) -> pd.DataFrame:
+    path = results_dir / "INV" / "audio_features.csv"
     df = _read_csv(path)
     df["group_id"] = df["group_id"].apply(_normalize_group_id)
     df["modalite"] = df["condition"].apply(_normalize_modality)
@@ -221,8 +221,8 @@ def _load_audio_features(log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def _load_gaze_overall(log: RunLogger) -> pd.DataFrame:
-    path = RESULTS_DIR / "INV" / "gaze_directional" / "ALL_metrics_overall.csv"
+def _load_gaze_overall(log: RunLogger, results_dir: Path) -> pd.DataFrame:
+    path = results_dir / "INV" / "gaze_directional" / "ALL_metrics_overall.csv"
     df = _read_csv(path)
     df["group_id"] = df["group_id"].apply(_normalize_group_id)
     df["modalite"] = df["condition"].apply(_normalize_modality)
@@ -250,8 +250,8 @@ def _load_gaze_overall(log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def _load_riedl(log: RunLogger) -> pd.DataFrame:
-    path = RESULTS_DIR / "indices_collab" / "riedl_group_summary.csv"
+def _load_riedl(log: RunLogger, results_dir: Path) -> pd.DataFrame:
+    path = results_dir / "indices_collab" / "riedl_group_summary.csv"
     df = _read_csv(path)
     df["group_id"] = df["GroupID"].apply(_normalize_group_id)
     df = df[~df["group_id"].isin(EXCLUDED_GROUPS)].copy()
@@ -261,9 +261,9 @@ def _load_riedl(log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def _load_tci(scope: str, log: RunLogger) -> pd.DataFrame:
+def _load_tci(scope: str, log: RunLogger, results_dir: Path) -> pd.DataFrame:
     filename = "c_scores_allowed.csv" if scope == "allowed" else "c_scores_all.csv"
-    path = RESULTS_DIR / "TCI" / filename
+    path = results_dir / "TCI" / filename
     df = _read_csv(path)
     df["group_id"] = df["group_id"].apply(_normalize_group_id)
     df = df[~df["group_id"].isin(EXCLUDED_GROUPS)].copy()
@@ -274,16 +274,18 @@ def _load_tci(scope: str, log: RunLogger) -> pd.DataFrame:
     return out
 
 
-def build_master_dataset(log: RunLogger | None = None) -> pd.DataFrame:
+def build_master_dataset(log: RunLogger | None = None, results_dir: Path | None = None) -> pd.DataFrame:
+    """Jeu de données VR fusionné, lu sous `results_dir` (par défaut `<dépôt>/results`)."""
+    results_dir = Path(results_dir) if results_dir is not None else RESULTS_DIR
     log = log or RunLogger([])
-    questionnaire = _load_questionnaire_group_scores(log)
-    performance = _load_performance(log)
-    high_level = _load_high_level(log)
-    audio = _load_audio_features(log)
-    gaze = _load_gaze_overall(log)
-    riedl = _load_riedl(log)
-    tci_allowed = _load_tci("allowed", log)
-    tci_all = _load_tci("all", log)
+    questionnaire = _load_questionnaire_group_scores(log, results_dir)
+    performance = _load_performance(log, results_dir)
+    high_level = _load_high_level(log, results_dir)
+    audio = _load_audio_features(log, results_dir)
+    gaze = _load_gaze_overall(log, results_dir)
+    riedl = _load_riedl(log, results_dir)
+    tci_allowed = _load_tci("allowed", log, results_dir)
+    tci_all = _load_tci("all", log, results_dir)
 
     base = questionnaire[questionnaire["modalite"] == "VR"].copy()
     base = base.merge(
@@ -491,10 +493,13 @@ def save_behavioral_outputs(
 def build_behavioral_indices_pipeline(
     output_dir: Path = OUTPUT_DIR,
     write_outputs: bool = True,
+    results_dir: Path | None = None,
 ) -> dict[str, Any]:
+    results_dir = Path(results_dir) if results_dir is not None else RESULTS_DIR
     log = RunLogger([])
     log.info("Debut du calcul des indices comportementaux VR.")
-    vr_master = build_master_dataset(log)
+    log.info(f"Entrees lues sous : {results_dir}")
+    vr_master = build_master_dataset(log, results_dir=results_dir)
     resolved_specs, feature_selection_df = resolve_index_features(vr_master, log)
     indices_df, feature_z_df = compute_behavioral_indices(vr_master, resolved_specs, log)
 

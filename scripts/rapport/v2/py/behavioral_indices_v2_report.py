@@ -504,10 +504,13 @@ def write_pdf_report(results: dict[str, Any], markdown_path: Path, output_dir: P
     return pdf_path
 
 
-def generate_behavioral_indices_v2_report(output_dir: Path | None = None) -> dict[str, Path]:
+def generate_behavioral_indices_v2_report(
+    output_dir: Path | None = None,
+    results_dir: Path | None = None,
+) -> dict[str, Path]:
     out = output_dir or OUTPUT_DIR
     out.mkdir(parents=True, exist_ok=True)
-    results = build_behavioral_indices_v2(output_dir=out)
+    results = build_behavioral_indices_v2(output_dir=out, results_dir=results_dir)
     markdown_path = write_markdown_report(results, out)
     pdf_path = write_pdf_report(results, markdown_path, out)
     return {
