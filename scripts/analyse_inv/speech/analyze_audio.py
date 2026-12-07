@@ -149,6 +149,16 @@ def vad_vector(y: np.ndarray, sr: int, vad_thr_db: float,
     """Vecteur 0/1 par trame pour la synchronie de parole : même masque que speech_segments."""
     return vad_mask(y, vad_thr_db, abs_floor_dbfs).astype(float)
 
+def ratio_or_nan(num: float, den: float, digits: int = 3) -> float:
+    """
+    Rapport arrondi, NaN si le dénominateur est nul : un rapport indéfini n'est ni infini ni la chaîne "inf"
+    (qui rendait la colonne textuelle dans audio_features.csv et faussait moyennes et z-scores en aval).
+    """
+    if den is None or not np.isfinite(den) or den <= 0:
+        return float("nan")
+    return round(float(num) / float(den), digits)
+
+
 def synchrony_matrix(vecs: Dict[str, np.ndarray]) -> pd.DataFrame:
     centered = {r: v - v.mean() for r, v in vecs.items()}
     mat = pd.DataFrame(index=ROLES, columns=ROLES, dtype=float)
@@ -598,17 +608,17 @@ def process_group(gdir: Path, thr_db: float, merge_gap: float,
                                       bc_min_dur=0.10, bc_max_dur=backch_max, bc_min_ovl=backch_ovl)
         )
 
-        ratio_turns_backch = (n_turns_ca / n_backch) if n_backch > 0 else np.inf
+        ratio_turns_backch = ratio_or_nan(n_turns_ca, n_backch)
 
         # NB: la somme des speech_{role}_ratio peut depasser 1.
         metrics.update({
             f"speech_{r}_s": round(speech_t,3),
             f"speech_{r}_ratio": round(speech_t/total if total else 0,3),
             f"silence_{r}_s": round(silence_t,3),
-            f"speak_sil_ratio_{r}": round((speech_t/silence_t) if silence_t>0 else np.inf,3),
+            f"speak_sil_ratio_{r}": ratio_or_nan(speech_t, silence_t),
             f"turns_{r}_n": int(n_turns_ca),
             f"backchannels_{r}_n": int(n_backch),
-            f"turns_to_backchannels_{r}": round(ratio_turns_backch,3) if np.isfinite(ratio_turns_backch) else "inf",
+            f"turns_to_backchannels_{r}": ratio_turns_backch,
             f"mean_turn_{r}_s": round(mean_turn_ca,3),
             f"speaking_turn_time_{r}_s": round(speak_turn_time_ca,3),
         })
