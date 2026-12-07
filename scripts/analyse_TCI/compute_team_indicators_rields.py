@@ -143,11 +143,18 @@ def safe_div(a: float, b: float) -> float:
 
 
 def normalize_group_id(x: str) -> str:
+    """`65`, `BIM065`, `bim65_2` -> `bim065`, `bim065`, `bim065_2`.
+
+    Le suffixe de session (`_2`) est conservé : `bim065` et `bim065_2` sont deux sessions distinctes,
+    et seule la seconde est exclue (common/constants.py). Un suffixe de plusieurs chiffres (date,
+    horodatage d'export) n'est pas un numéro de session.
+    """
     s = str(x).strip().lower()
-    m = re.search(r"(\d+)", s)
+    m = re.search(r"(\d+)(?:_(\d)(?!\d))?", s)
     if not m:
         return s
-    return f"bim{int(m.group(1)):03d}"
+    base = f"bim{int(m.group(1)):03d}"
+    return f"{base}_{m.group(2)}" if m.group(2) else base
 
 
 def task_key_from_name(name: str) -> str:
