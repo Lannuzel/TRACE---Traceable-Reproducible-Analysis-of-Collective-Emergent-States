@@ -166,9 +166,10 @@ def score_simple_plus(
     M1 – Consignes (0–100) : 100 * pass/total
     M2 – Nombre   (0–100) : F1 sur le comptage (gère sur/sous-placement)
     M3 – Précision (0–100) : décroissance exponentielle 100*exp(-MAE/tol)
-    M4 – Temps    (0–100) : 100*(1 - clamp(duration/tref, 0..1))
+    M4 – Temps    (0–100) : 100*(1 - clamp(duration/tref, 0..1)) ; None si la durée est inconnue
+                            (une durée manquante n'est pas la pire durée possible)
 
-    Score_perf_tsk = pondération depuis PERF_WEIGHTS.
+    Score_perf_tsk = pondération depuis PERF_WEIGHTS ; None si une métrique de poids non nul est inconnue.
     """
     n_rules_passed = 0 if n_rules_passed is None else float(n_rules_passed)
     n_rules_total = 0 if n_rules_total is None else float(n_rules_total)
@@ -203,14 +204,23 @@ def score_simple_plus(
     if duration_s is not None:
         d = max(0.0, min(float(duration_s), t_max))
         M4 = 100.0 * (1.0 - d / t_max) if t_max > 0 else 0.0
+        M4 = max(0.0, min(100.0, M4))
     else:
-        M4 = 0.0
-    M4 = max(0.0, min(100.0, M4))
+        M4 = None
 
-    # Score final
+    # Score final : une métrique inconnue ne compte pas pour zéro ; elle rend le score indéfini
+    # seulement si son poids est non nul.
     w = PERF_WEIGHTS
-    final = w["M1_consignes"] * M1 + w["M2_nombre"] * M2 + w["M3_precision"] * M3 + w["M4_temps"] * M4
-    final = max(0.0, min(100.0, final))
+    final = 0.0
+    for key, value in (("M1_consignes", M1), ("M2_nombre", M2), ("M3_precision", M3), ("M4_temps", M4)):
+        if w[key] == 0:
+            continue
+        if value is None:
+            final = None
+            break
+        final += w[key] * value
+    if final is not None:
+        final = max(0.0, min(100.0, final))
 
     return M1, M2, M3, M4, final
 
@@ -309,8 +319,8 @@ def score_one_group(gdir, tol_m, tref_s, modalite="", scenario=""):
         "M3_precision_%": round(M3, 2),
         "duration_s": round(duration_export, 2) if duration_export != "" else "",
         "tref_s": tref_s,
-        "M4_temps_%": round(M4, 2),
-        "Score_perf_tsk": round(final, 2),
+        "M4_temps_%": round(M4, 2) if M4 is not None else "",
+        "Score_perf_tsk": round(final, 2) if final is not None else "",
     }
 
 
