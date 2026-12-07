@@ -418,6 +418,47 @@ def stable_dir_episodes(dir_grid: np.ndarray, fs: float, min_dur_s: float,
     return pd.DataFrame(rows)
 
 
+def align_roles_on_marker(role_dfs: dict[str, pd.DataFrame],
+                          marker_times: dict[str, float]) -> tuple[dict[str, pd.DataFrame], bool]:
+    """
+    Recale `Time` de chaque rôle sur son propre MARKER (0 = début de tâche).
+
+    Retourne (role_dfs, True) si tous les rôles ont un MARKER ; sinon les DataFrames inchangés et False
+    (aucun recalage partiel : un axe mi-recalé serait pire qu'un axe brut).
+    """
+    if not role_dfs or any(role not in marker_times for role in role_dfs):
+        return role_dfs, False
+    shifted = {}
+    for role, df in role_dfs.items():
+        df = df.copy()
+        df["Time"] = df["Time"] - float(marker_times[role])
+        shifted[role] = df
+    return shifted, True
+
+
+def analysis_window(role_dfs: dict[str, pd.DataFrame], aligned: bool,
+                    t0_arg: Optional[float] = None, t1_arg: Optional[float] = None) -> Optional[tuple[float, float]]:
+    """
+    Fenêtre d'analyse [t0, t1) sur l'axe commun.
+
+    t0 = début de tâche (0 si les rôles sont recalés sur le MARKER, sinon début de la plage commune) ;
+    t1 = fin de la plage commune. `t0_arg` / `t1_arg` (options --t0 / --t1) s'expriment sur ce même axe.
+    Retourne None s'il n'existe aucune plage commune après t0 : on n'analyse jamais la phase précédant
+    le début de tâche.
+    """
+    t_mins = [float(df["Time"].min()) for df in role_dfs.values()]
+    t_maxs = [float(df["Time"].max()) for df in role_dfs.values()]
+    if t0_arg is not None:
+        t0 = float(t0_arg)
+    elif aligned:
+        t0 = 0.0
+    else:
+        t0 = max(t_mins)
+    t1 = float(t1_arg) if t1_arg is not None else min(t_maxs)
+    if not (np.isfinite(t0) and np.isfinite(t1)) or t1 <= t0:
+        return None
+    return t0, t1
+
 # ---------------------------------------------------------------------------
 # ANALYSE PAR GROUPE
 # ---------------------------------------------------------------------------
@@ -450,41 +491,29 @@ def run_one_group(
         print(f"[WARN] {session_key}: moins de 2 rôles valides ({list(role_dfs.keys())})")
         return None, None, None
 
-    # --- Calage sur le MARKER (même logique qu'analyze_gaze.py) ---
-    # t0 = max des temps MARKER parmi les rôles (début de tâche commun)
-    # Si data_dir non fourni ou MARKER introuvable, repli sur intersection des plages Time.
-    t_maxs_data = [df["Time"].max() for df in role_dfs.values()]
-
-    if args.t0 is not None:
-        t0 = float(args.t0)
-    elif data_dir is not None:
-        marker_times = []
+    # --- Axe de temps commun : secondes depuis le MARKER de chaque rôle ---
+    # `Time` est l'horloge locale de chaque casque (Time.time depuis le lancement de l'application) : les
+    # trois rôles ne sont comparables qu'une fois recalés chacun sur son propre MARKER, comme le font les
+    # modules parole (bip) et visage.
+    marker_times: dict[str, float] = {}
+    if data_dir is not None:
         for role in role_dfs:
             src = _find_source_eye_file(data_dir, tp, sc, grp, role)
-            if src is not None:
-                tm = _extract_marker_time(src)
-                if tm is not None:
-                    marker_times.append(tm)
-        if marker_times:
-            # t0 = MARKER le plus tardif (tous les rôles sont prêts)
-            t0 = float(max(marker_times))
-        else:
-            # Repli : intersection des plages Time
-            t_mins = [df["Time"].min() for df in role_dfs.values()]
-            t0 = float(max(t_mins))
-            print(f"[WARN] {session_key}: aucun MARKER trouvé, repli sur intersection")
-    else:
-        t_mins = [df["Time"].min() for df in role_dfs.values()]
-        t0 = float(max(t_mins))
+            tm = _extract_marker_time(src) if src is not None else None
+            if tm is not None:
+                marker_times[role] = float(tm)
 
-    t1 = args.t1 if args.t1 is not None else float(min(t_maxs_data))
-    # Cas sessions multi-fichiers (bim002) : plages non recouvrantes → union
-    if t1 <= t0:
-        t0 = float(min(df["Time"].min() for df in role_dfs.values()))
-        t1 = float(max(t_maxs_data))
-    if t1 <= t0:
-        print(f"[WARN] {session_key}: plage temporelle invalide t0={t0:.1f} t1={t1:.1f}")
+    role_dfs, aligned = align_roles_on_marker(role_dfs, marker_times)
+    if not aligned:
+        missing = sorted(set(role_dfs) - set(marker_times))
+        print(f"[WARN] {session_key}: MARKER introuvable pour {missing} ; horloges locales supposées communes, "
+              "convergence et regard mutuel à interpréter avec prudence")
+
+    window = analysis_window(role_dfs, aligned, args.t0, args.t1)
+    if window is None:
+        print(f"[WARN] {session_key}: aucune plage commune après le début de tâche, groupe ignoré")
         return None, None, None
+    t0, t1 = window
 
     fs = float(args.fs_grid)
     grid = np.arange(t0, t1, 1.0 / fs)
@@ -652,8 +681,8 @@ def main():
     parser.add_argument("--win",  type=float, default=30.0, help="Fenetre glissante (s)")
     parser.add_argument("--step", type=float, default=30.0, help="Pas fenetre (s)")
     parser.add_argument("--fs-grid", type=float, default=20.0, help="Frequence grille (Hz)")
-    parser.add_argument("--t0", type=float, default=None, help="Debut (s)")
-    parser.add_argument("--t1", type=float, default=None, help="Fin (s)")
+    parser.add_argument("--t0", type=float, default=None, help="Debut (s depuis le MARKER ; defaut 0)")
+    parser.add_argument("--t1", type=float, default=None, help="Fin (s depuis le MARKER ; defaut fin de la plage commune)")
     parser.add_argument("--convergence-angle-deg", type=float, default=CONVERGENCE_ANGLE_DEG_DEFAULT)
     parser.add_argument("--mutual-gaze-angle-deg", type=float, default=MUTUAL_GAZE_ANGLE_DEG_DEFAULT)
     parser.add_argument("--stable-dir-min-s", type=float, default=STABLE_DIR_MIN_S_DEFAULT)
