@@ -1749,7 +1749,8 @@ def render_mlm_icc_section(
 
     def _load_cache(path: Path) -> tuple[pd.DataFrame, str | None]:
         try:
-            cached = _read_csv(path)
+            # écrit plus bas par to_csv(index=False, encoding="utf-8-sig") : virgule, point décimal
+            cached = pd.read_csv(path, encoding="utf-8-sig")
             if "compiled_at" in cached.columns:
                 date = str(cached["compiled_at"].iloc[0])
             else:
@@ -3879,6 +3880,8 @@ def build_principal_sections_2_4_report(
             spaceBefore=1,
         ),
     ]
+
+    extra_exclude_exact, extra_exclude_base = _parse_exclude_groups(exclude_groups)
 
     def _exclude_groups_df(df: pd.DataFrame | None) -> pd.DataFrame | None:
         return exclude_bad_groups(df, extra_excluded=exclude_groups)
