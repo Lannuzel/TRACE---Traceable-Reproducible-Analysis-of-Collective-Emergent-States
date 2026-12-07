@@ -98,16 +98,10 @@ def align_audio(path: Path, offset: float, ref: float, sr_out: int) -> np.ndarra
     return y
 
 # ----- VAD --------------------------------------------------------------------
-def rms_db(y: np.ndarray) -> np.ndarray:
-    rms = librosa.feature.rms(y=y, frame_length=FRAME_LENGTH,
-                              hop_length=HOP_LENGTH, center=True)[0]
-    return librosa.amplitude_to_db(rms, ref=np.max)
-
-def speech_segments(y: np.ndarray, sr: int,
-                    thr_db: float, merge_gap: float,
-                    abs_floor_dbfs: float = -float("inf")) -> List[Tuple[float, float]]:
+def vad_mask(y: np.ndarray, thr_db: float, abs_floor_dbfs: float = -float("inf")) -> np.ndarray:
     """
-    VAD par seuil relatif (median + thr_db) avec seuil absolu optionnel.
+    Masque de parole par trame : énergie au-dessus de (médiane + thr_db), et au-dessus d'un seuil absolu
+    optionnel en dBFS. Définition unique du VAD, partagée par les segments de parole et la synchronie.
 
     abs_floor_dbfs : seuil absolu en dBFS (0 dBFS = amplitude max numerique).
                      Ex: abs_floor_dbfs=-35 signifie que la frame doit depasser
@@ -115,14 +109,20 @@ def speech_segments(y: np.ndarray, sr: int,
                      Independant de la piste — meme reference pour toutes les pistes.
                      Defaut = -inf (desactive).
     """
-    e_db = rms_db(y)
-    times = librosa.frames_to_time(np.arange(len(e_db)), sr=sr, hop_length=HOP_LENGTH)
+    rms = librosa.feature.rms(y=y, frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH, center=True)[0]
+    e_db = librosa.amplitude_to_db(rms, ref=np.max)
     mask = e_db > (np.median(e_db) + thr_db)
     if abs_floor_dbfs > -float("inf"):
-        rms = librosa.feature.rms(y=y, frame_length=FRAME_LENGTH,
-                                   hop_length=HOP_LENGTH, center=True)[0]
-        e_abs = librosa.amplitude_to_db(rms, ref=1.0)
-        mask = mask & (e_abs > abs_floor_dbfs)
+        mask = mask & (librosa.amplitude_to_db(rms, ref=1.0) > abs_floor_dbfs)
+    return mask
+
+
+def speech_segments(y: np.ndarray, sr: int,
+                    thr_db: float, merge_gap: float,
+                    abs_floor_dbfs: float = -float("inf")) -> List[Tuple[float, float]]:
+    """Segments de parole : trames du masque VAD (voir vad_mask), micro-pauses <= merge_gap fusionnées."""
+    mask = vad_mask(y, thr_db, abs_floor_dbfs)
+    times = librosa.frames_to_time(np.arange(len(mask)), sr=sr, hop_length=HOP_LENGTH)
     segs: List[List[float]] = []
     i = 0
     while i < len(mask):
@@ -144,10 +144,10 @@ def speech_segments(y: np.ndarray, sr: int,
 
 # ----- metriques utilitaires --------------------------------------------------
 
-def vad_vector(y: np.ndarray, sr: int, vad_thr_db: float) -> np.ndarray:
-    rms  = librosa.feature.rms(y=y, frame_length=FRAME_LENGTH, hop_length=HOP_LENGTH, center=True)[0]
-    db   = librosa.amplitude_to_db(rms, ref=np.max)
-    return (db > (np.median(db) + vad_thr_db)).astype(float)
+def vad_vector(y: np.ndarray, sr: int, vad_thr_db: float,
+               abs_floor_dbfs: float = -float("inf")) -> np.ndarray:
+    """Vecteur 0/1 par trame pour la synchronie de parole : même masque que speech_segments."""
+    return vad_mask(y, vad_thr_db, abs_floor_dbfs).astype(float)
 
 def synchrony_matrix(vecs: Dict[str, np.ndarray]) -> pd.DataFrame:
     centered = {r: v - v.mean() for r, v in vecs.items()}
@@ -512,7 +512,7 @@ def process_group(gdir: Path, thr_db: float, merge_gap: float,
 
     for r in ROLES:
         y = tracks.get(r, np.array([], dtype=np.float32))
-        vad_vecs[r] = vad_vector(y, sr, thr_db) if len(y) else np.array([], dtype=float)
+        vad_vecs[r] = vad_vector(y, sr, thr_db, abs_floor_dbfs) if len(y) else np.array([], dtype=float)
         segs[r] = speech_segments(y, sr, thr_db, merge_gap, abs_floor_dbfs) if len(y) else []
 
     # MOD-1 : agregation CA (Sacks, Schegloff & Jefferson 1974)
