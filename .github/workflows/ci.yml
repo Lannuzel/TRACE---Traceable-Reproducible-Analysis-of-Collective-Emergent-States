@@ -24,6 +24,6 @@ jobs:
       - name: Compile every script
         run: python -m compileall -q scripts
       - name: Lint (common layer, entry points, tests)
-        run: ruff check scripts/common scripts/run_inv.py scripts/ingest_bim_vr.py tests
+        run: ruff check scripts/common scripts/run_inv.py scripts/ingest_bim_vr.py scripts/ingest_pogs.py tests
       - name: Unit tests
         run: pytest
