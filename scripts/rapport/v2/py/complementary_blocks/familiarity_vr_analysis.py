@@ -48,6 +48,7 @@ for _p in [str(_V2_DIR), str(_SCRIPTS_DIR)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 from py.corr import bh_fdr  # noqa: E402
 
 RESULTS_DIR = _PROJECT_ROOT / "results"
@@ -56,7 +57,6 @@ TABLES_DIR = REPORT_DIR / "tables"
 FIGURES_DIR = REPORT_DIR / "figures"
 PDF_PATH = REPORT_DIR / "rapport_VR_blocs1_3.pdf"
 
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065_2", "bim075"}
 SEED = 42
 N_BOOTSTRAP = 5000
 P_ALPHA = 0.05

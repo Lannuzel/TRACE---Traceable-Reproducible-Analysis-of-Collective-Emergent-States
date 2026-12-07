@@ -14,7 +14,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-_scripts_dir = _Path(__file__).resolve().parents[2]
+_scripts_dir = _Path(__file__).resolve().parents[3]
 if str(_scripts_dir) not in sys.path:
     sys.path.insert(0, str(_scripts_dir))
 
@@ -66,7 +66,7 @@ PERFORMANCE_COLS = {
     *PERFORMANCE_ANALYSIS_COLS,
 }
 
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065_2", "bim075"}
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 
 EXCLUSION_REASONS = {
     "bim002": "pas de fichier performance + donnees semblent corrompues",

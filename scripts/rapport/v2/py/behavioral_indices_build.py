@@ -15,7 +15,6 @@ RESULTS_DIR = PROJECT_ROOT / "results"
 OUTPUT_DIR = RESULTS_DIR / "rapport_v2" / "VR_only" / "behavioral_indices_vr"
 SEED = 42
 
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065_2", "bim075"}
 NAN_THRESHOLD = 0.20
 
 INDEX_SPEC: dict[str, dict[str, Any]] = {
@@ -56,6 +55,8 @@ INDEX_SPEC: dict[str, dict[str, Any]] = {
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
+
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 
 from config.inv_features_config import INV_FEATURES  # noqa: E402
 

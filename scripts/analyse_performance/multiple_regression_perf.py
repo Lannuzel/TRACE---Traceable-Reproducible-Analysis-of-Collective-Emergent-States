@@ -24,7 +24,9 @@ import pandas as pd
 import statsmodels.formula.api as smf
 
 
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065", "bim075"}
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 
 DV_CANDIDATES = {
     "Perf_mean": ["Perf_mean", "Score_perf_tsk", "Score_perf_tsk_mean", "score_final"],

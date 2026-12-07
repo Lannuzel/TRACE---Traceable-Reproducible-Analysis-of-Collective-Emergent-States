@@ -22,7 +22,6 @@ import pandas as pd
 # ---------------------------------------------------------------------------
 # CONSTANTES
 # ---------------------------------------------------------------------------
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065_2", "bim075"}
 
 EYE_COLS_REQUIRED = [
     "Time", "RayOriginX", "RayOriginY", "RayOriginZ",
@@ -48,6 +47,7 @@ ANGLE_VALID_DEG = 30.0
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from common.unity_csv import read_unity_csv  # noqa: E402
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 
 
 def read_eye_csv(path: Path) -> tuple[pd.DataFrame, list[str], str, str]:

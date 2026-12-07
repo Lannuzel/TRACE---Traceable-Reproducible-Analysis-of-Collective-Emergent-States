@@ -35,6 +35,7 @@ for _p in [str(_V2_DIR), str(_SCRIPTS_DIR)]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 from py.corr import bh_fdr  # noqa: E402
 from py.network import (  # noqa: E402
     prepare_global_correlation_network_data,
@@ -49,7 +50,6 @@ OUT_DIR = RESULTS_DIR / "rapport_v2" / "PC_VR" / "cfactor_comparison"
 FIGURES_DIR = OUT_DIR / "figures"
 TABLES_DIR = OUT_DIR / "tables"
 
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065_2", "bim075"}
 
 # Seuils réseau identiques au rapport principal
 RHO_THRESHOLD = 0.55

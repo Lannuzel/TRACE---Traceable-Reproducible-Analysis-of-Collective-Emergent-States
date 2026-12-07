@@ -105,7 +105,9 @@ ALPHA = 0.05
 
 # Groupes à exclure (score = 0 ou invalide)
 # Aligné sur le reste du pipeline : on conserve bim065 et on exclut bim065_2.
-EXCLUDED_GROUPS = {"bim002", "bim032", "bim065_2", "bim075"}
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.constants import EXCLUDED_GROUPS  # noqa: E402  (source unique des exclusions)
 
 
 # ---------------------------------------------------------------------------
