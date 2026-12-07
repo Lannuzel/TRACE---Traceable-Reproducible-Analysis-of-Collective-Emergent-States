@@ -23,6 +23,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # scripts/
+from common.unity_bilan import KIND_CHAIR, chair_frame, read_unity_bilan  # noqa: E402
+
 # ---------------- IO ----------------
 
 def resolve_path_or_glob(p: str, pick: str = "newest") -> str:
@@ -42,41 +48,25 @@ def read_table(path: str) -> pd.DataFrame:
 def normalize_cols(df: pd.DataFrame) -> pd.DataFrame:
     return df.rename(columns=lambda c: str(c).strip())
 
-def parse_freeform(df: pd.DataFrame) -> pd.DataFrame:
-    """Parse des logs 't, name, (x,y,z)' et garde l'état final (t max)."""
-    recs=[]
-    for _, row in df.iterrows():
-        line = " | ".join(str(v) for v in row.values if pd.notna(v))
-        m = re.search(
-            r'(?P<t>\d+(?:[.,]\d+)?)\s*,\s*(?P<name>[^,]+),\s*\(\s*(?P<x>-?\d+(?:\.\d+)?)\s*,\s*(?P<y>-?\d+(?:\.\d+)?)\s*,\s*(?P<z>-?\d+(?:\.\d+)?)\s*\)',
-            line
-        )
-        if m:
-            recs.append({
-                "time": float(m.group("t").replace(",", ".")),
-                "name": m.group("name").strip(),
-                "PositionX": float(m.group("x")),
-                "PositionY": float(m.group("y")),
-                "PositionZ": float(m.group("z")),
-            })
-    if not recs:
-        return pd.DataFrame(columns=["time","name","PositionX","PositionY","PositionZ"])
-    dff = pd.DataFrame.from_records(recs)
-    tmax = dff["time"].max()
-    return dff[dff["time"]==tmax].reset_index(drop=True)
-
 def load_points(path: str, axes=("PositionX","PositionZ")) -> pd.DataFrame:
-    df = normalize_cols(read_table(path))
+    """
+    Points du participant : tableau structuré (colonnes `axes`) ou bilan de l'application
+    (*_ChairePositionData.csv, toutes générations, décimales point ou virgule ; état final).
+    Un bilan illisible lève ValueError.
+    """
+    try:
+        df = normalize_cols(read_table(path))
+    except Exception:
+        df = pd.DataFrame()
     if set(axes).issubset(df.columns):
         out = df[list(axes)].copy()
         out["name"] = df["name"] if "name" in df.columns else ""
         return out
-    parsed = parse_freeform(df)
-    if parsed.empty: raise ValueError("Fichier participant non lisible (ni structuré, ni log libre).")
+    parsed = chair_frame(read_unity_bilan(path, kind=KIND_CHAIR))
+    if parsed.empty: raise ValueError("Fichier participant sans aucun objet (ni structuré, ni bilan avec objets).")
     out = parsed[list(axes)].copy()
-    out["name"] = parsed["name"] if "name" in parsed.columns else ""
+    out["name"] = parsed["name"]
     return out
-
 def load_solution(path: str, axes=("PositionX","PositionZ")) -> pd.DataFrame:
     df = normalize_cols(read_table(path))
     for a in axes:

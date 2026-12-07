@@ -238,3 +238,16 @@ def reservation_frame(bilan: Bilan) -> pd.DataFrame:
             df[col] = pd.Series(dtype=object if col == "name" else float)
     df["name"] = df["name"].astype(str)
     return df
+
+# Noms de colonnes de la solution du scénario 1 (corrections/VR_S1), attendus par ses évaluateurs.
+_CHAIR_COLUMNS = {"Time": "time", "Name": "name", "X": "PositionX", "Y": "PositionY", "Z": "PositionZ"}
+
+
+def chair_frame(bilan: Bilan) -> pd.DataFrame:
+    """État final d'un bilan de chaises / tables (XP1), avec les noms de colonnes de la solution S1."""
+    df = bilan.final.rename(columns=_CHAIR_COLUMNS)
+    for col in ("time", "name", "PositionX", "PositionY", "PositionZ"):
+        if col not in df.columns:
+            df[col] = pd.Series(dtype=object if col == "name" else float)
+    df["name"] = df["name"].astype(str)
+    return df

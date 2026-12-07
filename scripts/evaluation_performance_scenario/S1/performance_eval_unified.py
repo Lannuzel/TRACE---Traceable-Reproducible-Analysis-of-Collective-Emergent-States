@@ -35,6 +35,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # scripts/
+from common.unity_bilan import KIND_CHAIR, chair_frame, read_unity_bilan  # noqa: E402
+
 
 # ------------------------------ IO helpers ------------------------------
 def _read_table(path: str) -> pd.DataFrame:
@@ -62,33 +68,7 @@ def _resolve_path_or_glob(p: str, pick: str = "newest") -> str:
     return matches[0]
 
 
-# ------------------------------ Parsing (VR freeform) ------------------------------
-_FREEFORM_RE = re.compile(
-    r'(?P<t>\d+(?:[.,]\d+)?)\s*,\s*(?P<name>[^,]+),\s*\(\s*'
-    r'(?P<x>-?\d+(?:\.\d+)?)\s*,\s*(?P<y>-?\d+(?:\.\d+)?)\s*,\s*(?P<z>-?\d+(?:\.\d+)?)\s*\)'
-)
-
-def parse_freeform_positions(df: pd.DataFrame) -> pd.DataFrame:
-    """Parse rows like: '2283,4, TablePref(Clone), (3.99, 0.00, 2.32)' and keep final timestamp."""
-    records = []
-    for _, row in df.iterrows():
-        line = " | ".join(str(v) for v in row.values if pd.notna(v))
-        m = _FREEFORM_RE.search(line)
-        if not m:
-            continue
-        t = float(m.group("t").replace(",", "."))
-        name = m.group("name").strip()
-        x = float(m.group("x")); y = float(m.group("y")); z = float(m.group("z"))
-        records.append({"time": t, "name": name, "PositionX": x, "PositionY": y, "PositionZ": z})
-
-    if not records:
-        return pd.DataFrame(columns=["time", "name", "PositionX", "PositionY", "PositionZ"])
-
-    df_rec = pd.DataFrame.from_records(records)
-    t_max = df_rec["time"].max()
-    return df_rec[df_rec["time"] == t_max].reset_index(drop=True)
-
-
+# ------------------------------ Durée ------------------------------
 def extract_duration_seconds(
     df_structured: pd.DataFrame,
     df_freeform: Optional[pd.DataFrame],
@@ -265,7 +245,10 @@ def load_points_any(path_or_glob: str, axes=("PositionX", "PositionZ"), pick="ne
       df_raw (normalized), points_df (axes + name), parsed_freeform_df (or None), used_freeform
     """
     path = _resolve_path_or_glob(path_or_glob, pick=pick)
-    raw = _normalize_cols(_read_table(path))
+    try:
+        raw = _normalize_cols(_read_table(path))
+    except Exception:
+        raw = pd.DataFrame()
 
     if set(axes).issubset(raw.columns):
         pts = raw[list(axes)].copy()
@@ -273,9 +256,13 @@ def load_points_any(path_or_glob: str, axes=("PositionX", "PositionZ"), pick="ne
         pts["name"] = raw[name_col[0]].astype(str) if name_col else ""
         return raw, pts, None, False
 
-    parsed = parse_freeform_positions(raw)
+    # Bilan de l'application (*_ChairePositionData.csv) : toutes générations, décimales point ou virgule.
+    bilan = read_unity_bilan(path, kind=KIND_CHAIR)
+    parsed = chair_frame(bilan)
+    parsed.attrs["duration_s"] = bilan.duration_s        # du MARKER au relevé final
+    parsed.attrs["task_status"] = bilan.task_status
     if parsed.empty:
-        raise ValueError(f"Could not parse participant file: {path}")
+        raise ValueError(f"No object in participant file: {path}")
     pts = parsed[list(axes)].copy()
     pts["name"] = parsed["name"].astype(str) if "name" in parsed.columns else ""
     return raw, pts, parsed, True
@@ -390,7 +377,14 @@ def compute_performance_unified(
     fp = int(max(n_placed - tp, 0))
 
     sum_distance_m = float(report["distance_m"].sum()) if not report.empty else 0.0
-    duration_s = extract_duration_seconds(par_raw, parsed_freeform if used_freeform else None)
+    # Durée de tâche : du MARKER au relevé final quand le bilan a un MARKER ; sinon repli historique
+    # (dernier temps écrit, compté depuis le lancement de l'application, plafonné à 25 min).
+    marker_duration = parsed_freeform.attrs.get("duration_s") if used_freeform and parsed_freeform is not None else None
+    if marker_duration is not None:
+        duration_s, duration_origin = float(marker_duration), "marker"
+    else:
+        duration_s = extract_duration_seconds(par_raw, parsed_freeform if used_freeform else None)
+        duration_origin = "app_start" if (used_freeform and duration_s is not None) else None
 
     # M2 variants
     M2_min = 100.0 * (min(n_placed, n_expected) / n_expected) if n_expected > 0 else 0.0
@@ -406,8 +400,11 @@ def compute_performance_unified(
         "abs_count_diff": int(abs(n_placed - n_expected)),
         "sum_distance_m": sum_distance_m,
         "duration_s": duration_s,
+        "duration_origin": duration_origin,
+        "task_status": parsed_freeform.attrs.get("task_status") if used_freeform and parsed_freeform is not None else None,
         "tolerance_m": float(tolerance_m),
         "n_matched": tp,
+        "n_within_tolerance": int(report["within_tolerance"].sum()) if not report.empty else 0,
         "n_missing": fn,
         "n_extra": fp,
         "assignment": "hungarian" if assignment == "hungarian" else "greedy",
