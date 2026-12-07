@@ -248,10 +248,12 @@ def convergence_metrics(
 
     N = next(iter(dirs.values())).shape[0]
     converge = np.zeros(N, dtype=bool)
+    comparable = np.zeros(N, dtype=bool)  # au moins une paire dont les deux directions sont définies
     angles_in_conv = []
 
     for r1, r2 in itertools.combinations(roles, 2):
         angle = _angle_between_dirs(dirs[r1], dirs[r2])
+        comparable |= ~np.isnan(angle)
         pair_conv = angle <= threshold_deg
         pair_conv[np.isnan(angle)] = False
         converge |= pair_conv
@@ -274,8 +276,10 @@ def convergence_metrics(
             converge = conv2
             n, tot, mean = episodes_from_bool(converge, fs)
 
-    valid_frames = np.sum(~np.all(np.isnan(next(iter(dirs.values()))), axis=1))
-    ratio = float(np.sum(converge) / max(valid_frames, 1))
+    # Dénominateur : échantillons où la convergence est évaluable (au moins une paire comparable),
+    # et non les échantillons valides du seul premier rôle (ratio biaisé, pouvant dépasser 1).
+    valid_frames = int(np.sum(comparable))
+    ratio = float(np.sum(converge) / valid_frames) if valid_frames > 0 else np.nan
 
     return {
         "gaze_convergence_ratio": ratio,
