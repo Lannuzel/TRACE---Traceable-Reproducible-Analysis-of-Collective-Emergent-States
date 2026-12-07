@@ -32,3 +32,22 @@ def test_unknown_duration_gives_undefined_m4_not_zero(tmp_path, monkeypatch):
     monkeypatch.setitem(PERF_WEIGHTS, "M4_temps", 0.10)
     assert sg.score_simple_plus(4, 5, 16, 16, 16, 3.2, duration_s=None)[4] is None
     assert sg.score_simple_plus(4, 5, 16, 16, 16, 3.2, duration_s=750.0)[3] == pytest.approx(50.0)
+
+def test_excluded_groups_are_not_scored(tmp_path, monkeypatch, capsys):
+    root = tmp_path / "performance_VR" / "S1"
+    for name in ("bim011", "bim065", "bim065_2", "bim002"):
+        _group(root, name)
+    assert [p.name for p in sg.iter_group_dirs(root)] == ["bim002", "bim011", "bim065", "bim065_2"]
+    assert [p.name for p in sg.iter_group_dirs(root, {"bim002", "bim065_2"})] == ["bim011", "bim065"]
+
+    out = tmp_path / "recap.csv"
+    monkeypatch.setattr("sys.argv", ["score_groupes.py", "--root", str(root), "--out", str(out)])
+    sg.main()
+    lines = out.read_text(encoding="utf-8").splitlines()
+    scored = [line.split(",")[2] for line in lines[1:]]
+    assert scored == ["bim011", "bim065"]          # bim065 conservé, bim065_2 et bim002 exclus
+    assert "bim002" in capsys.readouterr().out      # l'exclusion est annoncée, pas silencieuse
+
+    monkeypatch.setattr("sys.argv", ["score_groupes.py", "--root", str(root), "--out", str(out), "--include-excluded"])
+    sg.main()
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 5

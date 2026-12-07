@@ -23,7 +23,7 @@ import json
 import math
 import re
 
-from common.constants import PERF_WEIGHTS
+from common.constants import EXCLUDED_GROUPS, PERF_WEIGHTS
 
 
 # ---------------------------------------------------------------------------
@@ -256,13 +256,18 @@ def infer_modalite_scenario(path: Path):
     return mod, scen
 
 
-def iter_group_dirs(root: Path):
-    """Itère sur les sous-dossiers bimXXX (ou bimXXX_N) d'un répertoire."""
+def iter_group_dirs(root: Path, excluded=frozenset()):
+    """
+    Itère sur les sous-dossiers bimXXX (ou bimXXX_N) d'un répertoire, hors groupes exclus
+    (correspondance exacte, insensible à la casse : exclure bim065_2 conserve bim065).
+    """
     if not root.exists():
         return []
+    excluded = {g.strip().lower() for g in excluded}
     return sorted(
         p for p in root.iterdir()
         if p.is_dir() and re.match(r"^bim\d{3}(?:_\d+)?$", p.name, re.IGNORECASE)
+        and p.name.lower() not in excluded
     )
 
 
@@ -341,14 +346,20 @@ def main():
     ap.add_argument("--out", default="recap_scores.csv", help="CSV de sortie")
     ap.add_argument("--tol", type=float, default=0.8, help="Tolérance (m) pour M3")
     ap.add_argument("--tref", type=float, default=1500.0, help="Temps de référence (s) max pour M4")
+    ap.add_argument("--include-excluded", action="store_true",
+                    help="Score aussi les groupes de common.constants.EXCLUDED_GROUPS (exclus par défaut)")
     args = ap.parse_args()
+    excluded = frozenset() if args.include_excluded else frozenset(EXCLUDED_GROUPS)
 
     roots = [Path(args.root)] if args.root else [Path(r) for r in args.roots]
 
     rows_out = []
     for root in roots:
         mod_guess, scen_guess = infer_modalite_scenario(root)
-        for gdir in iter_group_dirs(root):
+        skipped = sorted(p.name for p in iter_group_dirs(root) if p.name.lower() in {g.lower() for g in excluded})
+        if skipped:
+            print(f"[INFO] {root}: groupes exclus (EXCLUDED_GROUPS) : {', '.join(skipped)}")
+        for gdir in iter_group_dirs(root, excluded):
             row = score_one_group(
                 gdir, tol_m=args.tol, tref_s=args.tref,
                 modalite=mod_guess or "", scenario=scen_guess or "",
