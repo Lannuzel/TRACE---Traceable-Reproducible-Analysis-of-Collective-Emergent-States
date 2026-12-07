@@ -73,7 +73,7 @@ from analyse_inv.face.analyze_aus_group import (  # noqa: E402
     preprocess_time_align,
     safe_pearson,
 )
-from analyse_inv.gaze.analyze_gaze import (  # noqa: E402
+from analyse_inv.gaze.shared_object import (  # noqa: E402
     detect_fixations_per_participant,
     shared_object_metrics,
 )

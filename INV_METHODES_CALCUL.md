@@ -340,7 +340,7 @@ shared_obj_ratio = mean_t( sameobj(t) )
 
 **Note (MOD-10) :** 4 statistiques robustes dans le CSV (`shared_obj_dur_median_s`, `_q25_s`, `_q75_s`, `_iqr_s`) — non retenues dans la régression core.
 
-**Fichiers :** `gaze/analyze_gaze.py::shared_object_metrics`
+**Fichiers :** `gaze/shared_object.py::shared_object_metrics`
 
 ---
 
