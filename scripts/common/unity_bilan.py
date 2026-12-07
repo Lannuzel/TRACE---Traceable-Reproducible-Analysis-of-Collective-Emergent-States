@@ -221,3 +221,20 @@ def read_unity_bilan(path, kind: Optional[str] = None) -> Bilan:
 
     return Bilan(df=df, kind=kind, fmt="csv" if header else "freeform", marker_time=marker_time,
                  task_status=task_status, ended=ended, path=path)
+
+# Noms de colonnes de la solution VR du scénario 2 (corrections/VR_S2.csv), attendus par ses évaluateurs.
+_RESERVATION_COLUMNS = {
+    "Time": "time", "Name": "name", "Tag": "tag", "X": "position.x", "Y": "position.y", "Z": "position.z",
+    "RotX": "rotation.x", "RotY": "rotation.y", "RotZ": "rotation.z", "RotW": "rotation.w",
+    "ScaleX": "scaleX", "ScaleY": "scaleY", "ScaleZ": "scaleZ",
+}
+
+
+def reservation_frame(bilan: Bilan) -> pd.DataFrame:
+    """État final d'un bilan de réservations, avec les noms de colonnes de VR_S2.csv."""
+    df = bilan.final.rename(columns=_RESERVATION_COLUMNS)
+    for col in ("time", "name", "position.x", "position.y", "position.z", "scaleX", "scaleY", "scaleZ"):
+        if col not in df.columns:
+            df[col] = pd.Series(dtype=object if col == "name" else float)
+    df["name"] = df["name"].astype(str)
+    return df

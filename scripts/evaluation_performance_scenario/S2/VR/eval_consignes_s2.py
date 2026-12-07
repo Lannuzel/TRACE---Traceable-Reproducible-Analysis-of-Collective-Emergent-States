@@ -37,6 +37,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # scripts/
+from common.unity_bilan import KIND_RESERVATION, read_unity_bilan, reservation_frame  # noqa: E402
+
 
 # -------------------------- IO helpers --------------------------
 
@@ -102,103 +108,14 @@ def read_vr_solution_smart(path: str) -> pd.DataFrame:
 
 # -------------------------- VR participant parsing --------------------------
 
-_NUM_COMMA = re.compile(r"-?\d+,\d+")
-
-def _parse_vr_freeform_line(line: str) -> Optional[dict]:
-    """
-    Parse une ligne VR freeform du type:
-    "2270,851, CylinderMurV2(Clone), 5,10, 2,83, 3,81, -0,50, 0,50, ... , 0,32, 0,20, 0,32"
-
-    -> time, name, position.x/y/z, rotation (opt), scaleX/Y/Z (opt)
-    """
-    s = (line or "").strip()
-    if not s:
-        return None
-
-    m_time = _NUM_COMMA.match(s)
-    if not m_time:
-        return None
-
-    t_str = m_time.group(0)
-    rest = s[m_time.end():].lstrip(" ,")
-
-    m_name = re.match(r"([^,]+)", rest)
-    if not m_name:
-        return None
-    name = m_name.group(1).strip()
-    rest2 = rest[m_name.end():]
-
-    nums = _NUM_COMMA.findall(rest2)
-    if len(nums) < 3:
-        return None
-
-    vals = [float(n.replace(",", ".")) for n in nums]
-
-    out = {
-        "time": float(t_str.replace(",", ".")),
-        "name": name,
-        "position.x": vals[0] if len(vals) > 0 else np.nan,
-        "position.y": vals[1] if len(vals) > 1 else np.nan,
-        "position.z": vals[2] if len(vals) > 2 else np.nan,
-    }
-    if len(vals) >= 7:
-        out.update({
-            "rotation.x": vals[3],
-            "rotation.y": vals[4],
-            "rotation.z": vals[5],
-            "rotation.w": vals[6],
-        })
-    if len(vals) >= 10:
-        out.update({
-            "scaleX": vals[7],
-            "scaleY": vals[8],
-            "scaleZ": vals[9],
-        })
-    return out
-
-
 def load_vr_participant_final(path: str) -> pd.DataFrame:
     """
-    Lit le CSV participant VR (ReservationPositionData) et retourne les objets au dernier timestamp.
+    Lit le bilan participant VR (*_ReservationPositionData.csv, ancien format libre ou nouveau CSV, décimales
+    point ou virgule) et retourne les objets du dernier relevé, colonnes nommées comme dans VR_S2.csv.
 
-    Important: si aucune ligne freeform trouvée -> retourne DF vide (0 placements), sans erreur.
+    Un bilan sans objet (rien de placé) donne un tableau vide ; un fichier illisible lève ValueError.
     """
-    # lecture "smart" : parfois plusieurs colonnes ; on concatène les cellules par ligne
-    try:
-        df_raw = pd.read_csv(path, sep=";", engine="python", encoding="utf-8-sig")
-    except Exception:
-        # fallback ultra brut
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            df_raw = pd.DataFrame({"_raw": f.read().splitlines()})
-
-    df_raw = normalize_cols(df_raw)
-
-    records = []
-    for _, row in df_raw.iterrows():
-        parts = [str(v) for v in row.values if pd.notna(v)]
-        if not parts:
-            continue
-        line = " ".join(parts)
-        rec = _parse_vr_freeform_line(line)
-        if rec is not None:
-            records.append(rec)
-
-    if not records:
-        # cas "header mais aucune ligne après" => 0 placements
-        return pd.DataFrame(columns=["time","name","position.x","position.y","position.z","scaleX","scaleY","scaleZ"])
-
-    df = pd.DataFrame.from_records(records)
-    tmax = df["time"].max()
-    out = df[df["time"] == tmax].copy().reset_index(drop=True)
-
-    # normaliser les types
-    for c in ["position.x","position.y","position.z","scaleX","scaleY","scaleZ"]:
-        if c in out.columns:
-            out[c] = pd.to_numeric(out[c], errors="coerce")
-
-    out["name"] = out["name"].astype(str)
-    return out
-
+    return reservation_frame(read_unity_bilan(path, kind=KIND_RESERVATION))
 
 # -------------------------- Parsing "consigne" tokens --------------------------
 

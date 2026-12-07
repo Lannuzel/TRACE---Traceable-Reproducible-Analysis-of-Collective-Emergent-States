@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # scripts/
-from common.unity_bilan import KIND_RESERVATION, read_unity_bilan  # noqa: E402
+from common.unity_bilan import KIND_RESERVATION, read_unity_bilan, reservation_frame  # noqa: E402
 
 
 # ------------------------------ IO helpers ------------------------------
@@ -128,20 +128,7 @@ def _to_float_series(x: pd.Series) -> pd.Series:
     return pd.to_numeric(x.astype(str).str.replace(" ", "", regex=False).str.replace(",", ".", regex=False), errors="coerce")
 
 
-# ------------------------------ Parsing ------------------------------
-_BILAN_TO_VR = {"Time": "time", "Name": "name", "Tag": "tag", "X": "position.x", "Y": "position.y", "Z": "position.z",
-                "RotX": "rotation.x", "RotY": "rotation.y", "RotZ": "rotation.z", "RotW": "rotation.w",
-                "ScaleX": "scaleX", "ScaleY": "scaleY", "ScaleZ": "scaleZ"}
-
-
-def bilan_to_vr_frame(bilan) -> pd.DataFrame:
-    """État final d'un bilan de réservations, avec les noms de colonnes de la solution VR_S2.csv."""
-    df = bilan.final.rename(columns=_BILAN_TO_VR)
-    for col in ("time", "name", "position.x", "position.y", "position.z"):
-        if col not in df.columns:
-            df[col] = pd.Series(dtype=object if col == "name" else float)
-    return df
-
+# ------------------------------ Durée ------------------------------
 def extract_duration_seconds(df_structured: pd.DataFrame, df_freeform: Optional[pd.DataFrame]) -> Optional[float]:
     # Prefer parsed freeform timestamps (they represent the real task time)
     if df_freeform is not None and not df_freeform.empty and "time" in df_freeform.columns:
@@ -258,7 +245,7 @@ def compute_performance(
         # décimales point ou virgule. Un fichier illisible lève une erreur ; un bilan sans objet
         # (rien de placé) donne 0 placement.
         bilan = read_unity_bilan(part_path, kind=KIND_RESERVATION)
-        parsed_freeform = bilan_to_vr_frame(bilan)
+        parsed_freeform = reservation_frame(bilan)
         par_points = parsed_freeform[[*axes, "name"]].copy()
         used_freeform = True
 
