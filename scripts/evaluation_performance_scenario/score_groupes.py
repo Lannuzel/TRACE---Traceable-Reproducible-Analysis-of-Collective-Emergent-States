@@ -116,6 +116,7 @@ def load_performance(perf_dir: Path):
             "n_placed": int(d.get("n_placed", 0) or 0),
             "duration_s": safe_float(d.get("duration_s", None)),
             "n_matched": int(d.get("n_matched", 0) or 0),
+            "n_within_tolerance": (int(d["n_within_tolerance"]) if d.get("n_within_tolerance") is not None else None),
             "sum_distance_m": safe_float(d.get("sum_distance_m", None)),
         }
 
@@ -160,11 +161,15 @@ def score_simple_plus(
     n_rules_passed, n_rules_total,
     n_placed, n_expected,
     n_matched, sum_distance_m, duration_s,
-    tol_m=0.8, tref_s=1500.0,
+    tol_m=0.8, tref_s=1500.0, n_within_tolerance=None,
 ):
     """
     M1 – Consignes (0–100) : 100 * pass/total
-    M2 – Nombre   (0–100) : F1 sur le comptage (gère sur/sous-placement)
+    M2 – Nombre   (0–100) : F1 des placements corrects. Un placement est correct s'il est apparié à un
+                            emplacement attendu ET dans la tolérance de l'évaluateur (n_within_tolerance).
+                            Sans cette information (résumés produits avant décembre 2026), repli sur
+                            n_matched : l'appariement hongrois associe alors tout objet posé, et M2 ne
+                            dépend plus que des effectifs.
     M3 – Précision (0–100) : décroissance exponentielle 100*exp(-MAE/tol)
     M4 – Temps    (0–100) : 100*(1 - clamp(duration/tref, 0..1)) ; None si la durée est inconnue
                             (une durée manquante n'est pas la pire durée possible)
@@ -181,15 +186,16 @@ def score_simple_plus(
     M1 = 100.0 * (n_rules_passed / n_rules_total) if n_rules_total > 0 else 0.0
     M1 = max(0.0, min(100.0, M1))
 
-    # M2 (F1 comptage)
+    # M2 (F1 des placements corrects)
     tp = max(n_matched, 0)
-    fp = max(n_placed - tp, 0)
-    fn = max(n_expected - tp, 0)
-    den = 2 * tp + fp + fn
-    M2 = 100.0 * (2 * tp / den) if den > 0 else 0.0
+    correct = tp if n_within_tolerance is None else max(min(int(n_within_tolerance), tp), 0)
+    fp = max(n_placed - correct, 0)
+    fn = max(n_expected - correct, 0)
+    den = 2 * correct + fp + fn
+    M2 = 100.0 * (2 * correct / den) if den > 0 else 0.0
     M2 = max(0.0, min(100.0, M2))
 
-    # M3 (exponentielle)
+    # M3 (exponentielle) : erreur moyenne sur toutes les paires appariées, dans la tolérance ou non
     if tp > 0 and sum_distance_m is not None:
         mae = float(sum_distance_m) / float(tp)
         tau = float(tol_m) if tol_m and tol_m > 0 else 1.0
@@ -297,6 +303,7 @@ def score_one_group(gdir, tol_m, tref_s, modalite="", scenario=""):
         duration_s=perf.get("duration_s"),
         tol_m=tol_m,
         tref_s=tref_s,
+        n_within_tolerance=perf.get("n_within_tolerance"),
     )
 
     mae = None
@@ -317,6 +324,7 @@ def score_one_group(gdir, tol_m, tref_s, modalite="", scenario=""):
         "n_placed": perf.get("n_placed", 0),
         "M2_nombre_%": round(M2, 2),
         "n_matched": perf.get("n_matched", 0),
+        "n_within_tolerance": perf.get("n_within_tolerance") if perf.get("n_within_tolerance") is not None else "",
         "sum_distance_m": round(perf.get("sum_distance_m", 0.0), 4)
             if perf.get("sum_distance_m") is not None else "",
         "MAE_m": round(mae, 4) if mae is not None else "",

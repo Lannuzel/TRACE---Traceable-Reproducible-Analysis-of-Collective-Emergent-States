@@ -51,3 +51,13 @@ def test_excluded_groups_are_not_scored(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["score_groupes.py", "--root", str(root), "--out", str(out), "--include-excluded"])
     sg.main()
     assert len(out.read_text(encoding="utf-8").splitlines()) == 5
+
+def test_m2_counts_only_placements_within_tolerance():
+    # 16 objets posés pour 16 attendus, tous appariés, mais 4 seulement au bon endroit.
+    legacy = sg.score_simple_plus(4, 5, 16, 16, 16, 12.0, 600.0)
+    fixed = sg.score_simple_plus(4, 5, 16, 16, 16, 12.0, 600.0, n_within_tolerance=4)
+    assert legacy[1] == pytest.approx(100.0)        # ancien calcul : ne dépend que des effectifs
+    assert fixed[1] == pytest.approx(25.0)          # F1 avec 4 corrects, 12 faux positifs, 12 manquants
+    assert fixed[2] == legacy[2]                    # M3 inchangé (erreur moyenne sur toutes les paires)
+    assert fixed[4] == legacy[4]                    # score final inchangé tant que le poids de M2 est nul
+    assert sg.score_simple_plus(4, 5, 16, 16, 16, 0.5, 600.0, n_within_tolerance=16)[1] == pytest.approx(100.0)
