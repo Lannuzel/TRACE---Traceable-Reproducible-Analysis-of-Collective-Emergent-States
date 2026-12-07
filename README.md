@@ -10,7 +10,7 @@
 
 The pipeline was developed for a longitudinal study of **collective intelligence (CI)** in triads performing collaborative tasks under two interaction modalities:
 
-- **VR** — immersive virtual reality *(BIM task environment — dataset link: coming soon)*
+- **VR** — immersive virtual reality, recorded with the [BIM_Project_VR](https://github.com/Lannuzel/BIM_Project_VR) application
 - **PC** — 2D Revit interface *(BIM PC scenarios — dataset link: coming soon)*
 
 The study is grounded in the **Woolley et al. (2010)** collective intelligence framework, extended with Riedl's team indicators (skill, strategy, effort). Nonverbal behaviour is treated as a proxy for emergent coordination states (TMS, TAS, TRS) that mediate group performance.
@@ -38,6 +38,35 @@ Beyond nonverbal indices, the pipeline includes two modules that operationalise 
 - **Congruence** — alignment between individual contributions
 
 These indicators are used alongside INV features in regression and path analyses to model the full input–mediator–output structure of collective intelligence.
+
+---
+
+## Related Repositories — Where the Data Comes From
+
+TRACE is the analysis side of a three-repository toolchain. The other two produce the data.
+
+| Repository | Role | What TRACE reads from it |
+|------------|------|--------------------------|
+| [POGS_Fr](https://github.com/Lannuzel/POGS_Fr) | Collective-intelligence test battery (fork of CCI-MIT/POGS), taken in a browser by each triad | Session exports: `TaskScore_*` (task scores → c-factor, RME), `Event_Log_Session_*` and `TaskSnapshot_*` (→ Riedl indicators) |
+| [BIM_Project_VR](https://github.com/Lannuzel/BIM_Project_VR) | Multi-user VR application (Unity, Meta Quest) with three BIM scenarios | Per-headset gaze, face, positions and audio (→ nonverbal indices), end-of-task layout files (→ task performance score) |
+| **TRACE** (this repository) | Analysis pipeline | — |
+
+```
+POGS_Fr ─────────▶ ingest_pogs.py ────▶ data/data_TCI/bimNNN/ ────────▶ c-factor, RME, Riedl ──┐
+BIM_Project_VR ──▶ ingest_bim_vr.py ──▶ data/<T>/VR/<Sn>/bimNNN/<role>/ ─▶ INV, Score_perf_tsk ─┼─▶ report
+questionnaires ─────────────────────────────────────────────────────────▶ TMS, cohesion ───────┘
+```
+
+A triad carries the same group identifier (`bimNNN`, `bimNNN_2` for its second session) in all three
+repositories; it is the only join key between scores. Both ingestion scripts take it as `--group`:
+
+```bash
+python scripts/ingest_pogs.py   --source exports_pogs/session_12 --dest $DATA_DIR --group bim012
+python scripts/ingest_bim_vr.py --source sessions_vr --dest $DATA_DIR --timepoint T1 --group bim012
+```
+
+Who computes which score, how the scores are joined, and what a new building model (Revit → FBX →
+BIM_Project_VR) requires on the analysis side is described in [docs/ECOSYSTEME.md](docs/ECOSYSTEME.md).
 
 ---
 
