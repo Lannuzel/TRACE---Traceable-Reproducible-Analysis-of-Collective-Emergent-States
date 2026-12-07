@@ -1,4 +1,5 @@
 """Contrôles statiques du rapport et des statistiques (modules trop lourds pour être importés ici)."""
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,3 +18,16 @@ def test_no_undefined_name_in_report_modules():
         capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_no_seed_from_builtin_hash():
+    # `hash("texte")` change à chaque lancement de Python (PYTHONHASHSEED) : une graine qui en dérive
+    # rend les bootstraps non reproductibles (sem/pls_sem_vr.py, effet de la dispersion par dimension).
+    builtin_hash = re.compile(r"(?<![\w.])hash\(")
+    offenders = [
+        f"{path.relative_to(SCRIPTS).as_posix()}:{number}"
+        for path in SCRIPTS.rglob("*.py")
+        for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+        if builtin_hash.search(line.split("#")[0])
+    ]
+    assert offenders == []

@@ -15,6 +15,7 @@ sans modifier la logique de calcul.
 from __future__ import annotations
 
 import os
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -1697,7 +1698,7 @@ def _run_sd_augmented_regressions(
         # Coefficient bootstrap sd_dim dans modele 2
         boot_row, _ = _bootstrap_path(
             sub2, perf_col, [f"mean_{dim}", f"sd_{dim}"], f"sd_{dim}",
-            n_boot=n_boot, seed=hash(dim) % 10000,
+            n_boot=n_boot, seed=zlib.crc32(str(dim).encode("utf-8")) % 10000,   # stable d'une exécution à l'autre
         )
         boot_row["dimension"] = dim
         boot_row["r2_model1"] = round(float(r2_m1), 4) if np.isfinite(r2_m1) else np.nan
