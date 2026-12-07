@@ -346,6 +346,14 @@ def mutual_gaze_directional(
     }
 
 
+def valid_dir_fraction(dir_grid: np.ndarray) -> float:
+    """Proportion (0 à 1) des échantillons de la grille dont la direction est entièrement définie."""
+    if dir_grid.ndim != 2 or dir_grid.shape[0] == 0:
+        return 0.0
+    valid = ~np.any(np.isnan(dir_grid), axis=1)
+    return float(valid.sum() / dir_grid.shape[0])
+
+
 def directional_entropy(dir_grid: np.ndarray, n_bins: int = N_AZIMUTH_BINS) -> float:
     """
     Entropie de la distribution des azimuts (projection XZ) sur n_bins.
@@ -550,8 +558,7 @@ def run_one_group(
     part_rows = []
     for role in roles:
         dg = dirs_grid[role]
-        valid_frames = int(~np.any(np.isnan(dg), axis=1).sum() if dg.ndim == 2 else 0)
-        pct_valid = float(valid_frames / max(N, 1))
+        pct_valid = valid_dir_fraction(dg)
         ent = ent_vals[role]
         part_rows.append({
             "participant": role,
